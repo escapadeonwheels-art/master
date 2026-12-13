@@ -193,7 +193,7 @@ interface StrapiListBlock {
   children: StrapiListItemBlock[];
 }
 
-type StrapiRichTextContentNode = 
+export type StrapiRichTextContentNode = 
   | StrapiHeadingBlock 
   | StrapiParagraphBlock 
   | StrapiListBlock;
@@ -216,3 +216,117 @@ export interface Service {
   featured?: string;
   duration?: number;
 }
+
+export interface BlogPost {
+  id: string;
+  title: string;
+  slug: string;
+  summary: string;
+  publishedAt: string;
+  image: string;
+  content: StrapiRichTextContentNode[];
+  relatedArticles: Array<{
+    id: string;
+    title: string;
+    slug: string;
+    location: string;
+    price: string;
+  }>;
+}
+
+export const fetchBlogs = async (page = 1, limit = PAGINATION_LIMIT): Promise<BlogPost[]> => {
+  try {
+    const url = `${STRAPI_URL}/api/blogs?pagination[page]=${page}&pagination[pageSize]=${limit}&populate=*&sort[0]=publishedAt:desc`;
+    const response = await fetch(url);
+    if (!response.ok) {
+      console.error(`Strapi Blogs Error (${response.status}):`, await response.text());
+      return [];
+    }
+
+    const json = await response.json();
+    const rawData = json?.data || [];
+
+    return rawData.map((item: any) => {
+      const media = item.image || item.coverImage;
+      let imageUrl = '';
+      if (media) {
+        imageUrl = Array.isArray(media) ? media[0]?.url : media.url;
+      }
+      if (imageUrl && !imageUrl.startsWith('http')) {
+        imageUrl = `${STRAPI_URL}${imageUrl}`;
+      }
+
+      const linkedTours = item.articles || item.tours || [];
+
+      return {
+        id: String(item.documentId || item.id),
+        title: item.title || '',
+        slug: item.slug || '',
+        summary: item.summary || item.description || '',
+        publishedAt: item.publishedAt || '',
+        image: imageUrl,
+        content: item.content || [],
+        relatedArticles: linkedTours.map((art: any) => ({
+          id: String(art.documentId || art.id),
+          title: art.title || '',
+          slug: art.slug || '',
+          location: art.location || '',
+          price: art.price ? String(art.price) : '',
+        })),
+      };
+    });
+  } catch (error) {
+    console.error('Strapi Blog Load Error:', error);
+    return [];
+  }
+};
+
+export const fetchBlogBySlug = async (slug: string): Promise<BlogPost | null> => {
+  try {
+    const url = `${STRAPI_URL}/api/blogs?filters[slug][$eq]=${encodeURIComponent(slug.trim())}&populate=*`;
+    const response = await fetch(url);
+    if (!response.ok) {
+      console.error(`Strapi Blog Slug Error (${response.status}):`, await response.text());
+      return null;
+    }
+
+    const json = await response.json();
+    const item = json?.data?.[0];
+    if (!item) return null;
+
+    const media = item.image || item.coverImage;
+    let imageUrl = '';
+    if (media) {
+      imageUrl = Array.isArray(media) ? media[0]?.url : media.url;
+    }
+    if (imageUrl && !imageUrl.startsWith('http')) {
+      imageUrl = `${STRAPI_URL}${imageUrl}`;
+    }
+
+    const linkedTours = item.articles || item.tours || [];
+
+    return {
+      id: String(item.documentId || item.id),
+      title: item.title || '',
+      slug: item.slug || '',
+      summary: item.summary || item.description || '',
+      publishedAt: item.publishedAt || '',
+      image: imageUrl,
+      content: item.content || [],
+      relatedArticles: linkedTours.map((art: any) => ({
+        id: String(art.documentId || art.id),
+        title: art.title || '',
+        slug: art.slug || '',
+        location: art.location || '',
+        price: art.price ? String(art.price) : '',
+      })),
+    };
+  } catch (error) {
+    console.error('Failed resolving blog slug:', error);
+    return null;
+  }
+};
+
+
+
+

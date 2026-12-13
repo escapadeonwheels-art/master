@@ -4,7 +4,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { Platform } from 'react-native';
 import { useNavigation } from '@react-navigation/native'; // ✅ Added: Required to trigger tab switches programmatically
 import * as SecureStore from 'expo-secure-store'; 
-import { MagnifyingGlass, User, Envelope } from 'phosphor-react-native';
+import { MagnifyingGlass, User, Envelope, Newspaper } from 'phosphor-react-native';
 import SplashScreen from '../screens/Auth/SplashScreen';
 import OnboardingScreen from '../screens/Onboarding/OnboardingScreen';
 import LoginScreen from '../screens/Auth/LoginScreen';
@@ -15,6 +15,9 @@ import BookingDetailsScreen from '../screens/Details/BookingDetailsScreen';
 import ProfileScreen from '../screens/Profile/ProfileScreen';
 import ContactUsScreen from '../screens/Bookings/ContactUsScreen';
 import CustomTabBar from '../components/navigation/CustomTabBar';
+import BlogListScreen from '../screens/Blogs/BlogListScreen';
+import BlogDetailsScreen from '../screens/Blogs/BlogDetailsScreen';
+
 
 const Tab = createBottomTabNavigator();
 const Stack = createNativeStackNavigator();
@@ -24,6 +27,16 @@ function ExploreStack() {
     <Stack.Navigator>
       <Stack.Screen name="ExplorePlaces" component={ExploreScreen} options={{ title: 'Explore', headerShown: false }} />
       <Stack.Screen name="ContactUs" component={ContactUsScreen} options={{ headerShown: false }} />
+      <Stack.Screen name="BookingDetails" component={BookingDetailsScreen} options={{ title: 'Tour Details', headerShown: false }} />
+    </Stack.Navigator>
+  );
+}
+
+function BlogsStack() {
+  return (
+    <Stack.Navigator>
+      <Stack.Screen name="BlogsList" component={BlogListScreen} options={{ title: 'Blogs', headerShown: false }} />
+      <Stack.Screen name="BlogDetails" component={BlogDetailsScreen} options={{ title: 'Blog Details', headerShown: false }} />
       <Stack.Screen name="BookingDetails" component={BookingDetailsScreen} options={{ title: 'Tour Details', headerShown: false }} />
     </Stack.Navigator>
   );
@@ -66,6 +79,8 @@ function LoginTabStack({ onAuthenticate }: { onAuthenticate: () => void }) {
           />
         )}
       </Stack.Screen>
+      <Stack.Screen name="BlogDetails" component={BlogDetailsScreen} />
+
     </Stack.Navigator>
   );
 }
@@ -109,6 +124,16 @@ function MainTabs({ onAuthenticate, isAuthenticated }: MainTabsProps) {
         component={ContactUsStack}
         options={{
           tabBarIcon: ({ color, size }) => <Envelope size={size} color={color} />,
+        }}
+      />
+
+      {/* ✅ Uses BlogsStack + provides tabBarIcon for CustomTabBar */}
+      <Tab.Screen
+        name="Blogs"
+        component={BlogsStack}
+        options={{
+          tabBarLabel: 'Blogs',
+          tabBarIcon: ({ color, size }) => <Newspaper size={size} color={color} />,
         }}
       />
 

@@ -1,11 +1,17 @@
 import { View, Text, StyleSheet, TouchableOpacity, Dimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { HouseIcon, MagnifyingGlassIcon, HeartIcon, UserIcon, EnvelopeIcon } from 'phosphor-react-native';
+import { 
+  HouseIcon, 
+  MagnifyingGlassIcon, 
+  HeartIcon, 
+  UserIcon, 
+  EnvelopeIcon, 
+  NewspaperIcon 
+} from 'phosphor-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { colors } from '../../constants/colors';
 import { spacing, borderRadius } from '../../constants/spacing';
 import { typography } from '../../constants/typography';
-
 
 const { width } = Dimensions.get('window');
 
@@ -29,14 +35,20 @@ export default function CustomTabBar({ state, descriptors, navigation }: CustomT
     Bookings: (color, size) => <HeartIcon size={size} color={color} weight="bold" />,
     Profile: (color, size) => <UserIcon size={size} color={color} weight="bold" />,
     'Contact Us': (color, size) => <EnvelopeIcon size={size} color={color} weight="bold" />,
+    Blogs: (color, size) => <NewspaperIcon size={size} color={color} weight="bold" />,
   };
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { paddingBottom: insets.bottom }]}>
       <View style={styles.tabBar}>
         {state.routes.map((route: any, index: number) => {
           const { options } = descriptors[route.key];
-          const label = options.tabBarLabel !== undefined ? options.tabBarLabel : options.title !== undefined ? options.title : route.name;
+          const label =
+            options.tabBarLabel !== undefined
+              ? options.tabBarLabel
+              : options.title !== undefined
+              ? options.title
+              : route.name;
           const isFocused = state.index === index;
           const isMapTab = route.name === 'Map';
 
@@ -60,7 +72,6 @@ export default function CustomTabBar({ state, descriptors, navigation }: CustomT
           };
 
           if (isMapTab) {
-            // Map tab with gradient background
             return (
               <LinearGradient
                 key={route.key}
@@ -75,7 +86,7 @@ export default function CustomTabBar({ state, descriptors, navigation }: CustomT
                   style={styles.mapTabButton}
                   activeOpacity={0.8}
                 >
-                  {iconMap['Map'](colors.background, 24)}
+                  {iconMap['Map']?.(colors.background, 24)}
                 </TouchableOpacity>
               </LinearGradient>
             );
@@ -89,12 +100,9 @@ export default function CustomTabBar({ state, descriptors, navigation }: CustomT
               style={styles.tabButton}
               activeOpacity={0.6}
             >
-              {iconMap[route.name] ? (
-                iconMap[route.name](
-                  isFocused ? colors.primary : colors.gray,
-                  24
-                )
-              ) : null}
+              {iconMap[route.name]
+                ? iconMap[route.name](isFocused ? colors.primary : colors.gray, 24)
+                : null}
             </TouchableOpacity>
           );
         })}

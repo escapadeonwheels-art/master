@@ -55,6 +55,12 @@
     },
     "discount_percentage": {
       "type": "integer"
+    },
+    "blogs": {
+      "type": "relation",
+      "relation": "manyToMany",
+      "target": "api::blog.blog",
+      "inversedBy": "articles"
     }
   }
 }

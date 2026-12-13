@@ -1,25 +1,38 @@
-Install Expo: 
-npx create-expo-app@latest my-app --template blank
-npx expo install react-dom react-native-web
+Installation:
+1. Expo:
+    npx create-expo-app@latest my-app --template blank
+    npx expo install react-dom react-native-web
+2. Strapi:
+    <tbc>
+3. Ngrok:
+    cd ~/ngrok && curl -fsSL https://bin.ngrok.com/c/bNyj1mQVY4c/ngrok-v3-stable-linux-amd64.tgz | tar -xz
+---------------------------------------------------------------
+Starting:
+1. Expo:
+    cd ~/eow-dev/eow-frontend/eow && npm start
+2. Strapi:
+    cd ~/eow-dev/eow-backend/server && npm run develop
+3. Ngrok:
+    cd ~/ngrok && ./ngrok http 1337
+---------------------------------------------------------------
+Accessing:
+1. Expo: https://8081-cs-160449811976-default.cs-asia-southeast1-fork.cloudshell.dev/?authuser=0
+2. Strapi Admin: https://accuracy-mortician-uncured.ngrok-free.dev/admin
+---------------------------------------------------------------
+Build Cloud Images for Deployment:
+1. Expo:
+    cd /home/escapadeonwheels/eow-dev/eow-frontend
+    gcloud builds submit --config cloudbuild.yaml
 
-Install Strapi
-Start strapi: cd ~/eow-dev/eow-backend/server && npm run develop
-Start expo: cd ~/eow-dev/eow-frontend/eow && npm start
-
-Install and start ngrok
-Install ngrok: cd ~/ngrok && curl -fsSL https://bin.ngrok.com/c/bNyj1mQVY4c/ngrok-v3-stable-linux-amd64.tgz | tar -xz
-Start ngrok: cd ~/ngrok && ./ngrok http 1337
-
-Access WebApp: https://8081-cs-160449811976-default.cs-asia-southeast1-fork.cloudshell.dev/?authuser=0
-Access Strapi Admin: https://accuracy-mortician-uncured.ngrok-free.dev/admin
-------------
-Build local docker image: docker build -t my-eow-app .
-Run local docker image: docker run -it  my-eow-app (Open cloudshel preview on default 8080 port)
-------------
+2. Strapi:
+    cd /home/escapadeonwheels/eow-dev/eow-backend/server
+    gcloud builds submit --config cloudbuild.yaml
+---------------------------------------------------------------
+Build Locally:
+1. Expo:
+    Build local docker image: docker build -t my-eow-app .
+    Run local docker image: docker run -it  my-eow-app (Open cloudshel preview on default 8080 port)
+---------------------------------------------------------------
 Git Repo: https://github.com/escapadeonwheels-art/
-------------
-Build Cloud Image on Artifact Registry:
-gcloud builds submit --tag gcr.io/eow-portal/expo-app
 
-------------
-
+---------------------------------------------------------------
