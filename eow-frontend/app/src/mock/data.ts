@@ -327,6 +327,163 @@ export const fetchBlogBySlug = async (slug: string): Promise<BlogPost | null> =>
   }
 };
 
+// --- ABOUT US & POLICY DATA LAYER ---
 
+export interface Founder {
+  id: string;
+  name: string;
+  role: string;
+  bio: StrapiRichTextContentNode[] | string;
+  biodata?: StrapiRichTextContentNode[] | string;
+  avatar?: string;
+  photos: string[];
+}
 
+export interface PolicyPageData {
+  id: string;
+  title: string;
+  slug: string;
+  lastUpdated?: string;
+  content: StrapiRichTextContentNode[] | string;
+}
 
+// ✅ In-memory module cache variables
+let cachedAboutUs: AboutUsData | null = null;
+const cachedPolicies: Record<string, PolicyPageData> = {};
+
+export interface AboutUsData {
+  heroTitle: string;
+  story: StrapiRichTextContentNode[] | string;
+  photos: string[]; // ✅ Top-level About Us photos
+  founders: Founder[];
+}
+
+export const fetchAboutUs = async (): Promise<AboutUsData | null> => {
+  if (cachedAboutUs) {
+    return cachedAboutUs;
+  }
+
+  try {
+    // ✅ Matches exact case-sensitive schema attributes: "photos" and "Founders"
+    const url = `${STRAPI_URL}/api/about-us?populate[photos]=true&populate[Founders][populate]=*`;
+    const response = await fetch(url);
+    if (!response.ok) {
+      console.error(`Strapi About Us Error (${response.status}):`, await response.text());
+      return null;
+    }
+
+    const json = await response.json();
+    const item = json?.data;
+    if (!item) return null;
+
+    // 1. Extract top-level About Us photos
+    const rawTopPhotos = Array.isArray(item.photos) ? item.photos : item.photos?.data || [];
+    const topPhotoUrls = rawTopPhotos
+      .map((p: any) => {
+        const rawUrl = p.url || p.attributes?.url || '';
+        if (!rawUrl) return '';
+        return rawUrl.startsWith('http') ? rawUrl : `${STRAPI_URL}${rawUrl}`;
+      })
+      .filter(Boolean);
+
+    // 2. Extract capitalized "Founders" component items (`name`, `role`, `biodata`, `avatar`)
+    const rawFounders = item.Founders || [];
+    const founders: Founder[] = rawFounders.map((f: any, idx: number) => {
+      // Single media field `avatar` from components_founders_founders
+      const rawAvatarObj = Array.isArray(f.avatar)
+        ? f.avatar[0]
+        : f.avatar?.data || f.avatar;
+      const rawAvatarUrl = rawAvatarObj?.url || rawAvatarObj?.attributes?.url || '';
+      const avatarUrl = rawAvatarUrl
+        ? rawAvatarUrl.startsWith('http')
+          ? rawAvatarUrl
+          : `${STRAPI_URL}${rawAvatarUrl}`
+        : '';
+
+      // Also support multi-photo media fields if added later
+      const mediaField = f.photos || f.images || f.photo || f.image;
+      const rawPhotos = Array.isArray(mediaField)
+        ? mediaField
+        : mediaField?.data || (mediaField ? [mediaField] : []);
+
+      const photoUrls = rawPhotos
+        .map((p: any) => {
+          const rawUrl = p.url || p.attributes?.url || '';
+          if (!rawUrl) return '';
+          return rawUrl.startsWith('http') ? rawUrl : `${STRAPI_URL}${rawUrl}`;
+        })
+        .filter(Boolean);
+
+      const bioBlocks = f.biodata || f.bio || [];
+
+      return {
+        id: String(f.id || idx),
+        name: f.name || '',
+        role: f.role || '',
+        bio: bioBlocks,
+        biodata: bioBlocks,
+        avatar: avatarUrl,
+        photos: avatarUrl ? [avatarUrl, ...photoUrls] : photoUrls,
+      };
+    });
+
+    cachedAboutUs = {
+      heroTitle: item.title || 'About Us',
+      story: item.company || [],
+      photos: topPhotoUrls,
+      founders,
+    };
+
+    return cachedAboutUs;
+  } catch (error) {
+    console.error('Failed loading About Us:', error);
+    return null;
+  }
+};
+
+/**
+ * Fetches a specific Policy/Legal/FAQ page by slug once and caches it in memory.
+ */
+export const fetchPolicyBySlug = async (slug: string): Promise<PolicyPageData | null> => {
+  const cleanSlug = slug.trim();
+  if (cachedPolicies[cleanSlug]) {
+    return cachedPolicies[cleanSlug];
+  }
+
+  try {
+    const url = `${STRAPI_URL}/api/policies?filters[slug][$eq]=${encodeURIComponent(cleanSlug)}`;
+    const response = await fetch(url);
+    if (!response.ok) {
+      console.error(`Strapi Policy Error (${response.status}):`, await response.text());
+      return null;
+    }
+
+    const json = await response.json();
+    const item = json?.data?.[0];
+    if (!item) return null;
+
+    // Format ISO datetime from `last_updated` (e.g., "2026-12-19T13:30:00.000Z" -> "19 Dec 2026")
+    const rawTimestamp = item.last_updated || item.updatedAt || '';
+    const formattedDate = rawTimestamp
+      ? new Date(rawTimestamp).toLocaleDateString('en-IN', {
+          day: 'numeric',
+          month: 'short',
+          year: 'numeric',
+        })
+      : '';
+
+    const parsedPolicy: PolicyPageData = {
+      id: String(item.documentId || item.id),
+      title: item.title || '',
+      slug: item.slug || cleanSlug,
+      lastUpdated: formattedDate,
+      content: item.content || [],
+    };
+
+    cachedPolicies[cleanSlug] = parsedPolicy;
+    return parsedPolicy;
+  } catch (error) {
+    console.error(`Failed loading policy (${cleanSlug}):`, error);
+    return null;
+  }
+};

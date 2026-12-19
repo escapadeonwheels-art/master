@@ -17,6 +17,8 @@ import ContactUsScreen from '../screens/Bookings/ContactUsScreen';
 import CustomTabBar from '../components/navigation/CustomTabBar';
 import BlogListScreen from '../screens/Blogs/BlogListScreen';
 import BlogDetailsScreen from '../screens/Blogs/BlogDetailsScreen';
+import AboutUsScreen from '../screens/Profile/AboutUsScreen';
+import PolicyScreen from '../screens/Profile/PolicyScreen';
 
 
 const Tab = createBottomTabNavigator();
@@ -28,6 +30,8 @@ function ExploreStack() {
       <Stack.Screen name="ExplorePlaces" component={ExploreScreen} options={{ title: 'Explore', headerShown: false }} />
       <Stack.Screen name="ContactUs" component={ContactUsScreen} options={{ headerShown: false }} />
       <Stack.Screen name="BookingDetails" component={BookingDetailsScreen} options={{ title: 'Tour Details', headerShown: false }} />
+      <Stack.Screen name="AboutUs" component={AboutUsScreen} options={{ headerShown: false }} />
+      <Stack.Screen name="Policy" component={PolicyScreen} options={{ headerShown: false }} />
     </Stack.Navigator>
   );
 }
@@ -46,6 +50,18 @@ function ContactUsStack() {
   return (
     <Stack.Navigator>
       <Stack.Screen name="ContactUsMain" component={ContactUsScreen} options={{ headerShown: false }} />
+    </Stack.Navigator>
+  );
+}
+
+function ProfileStack({ onSignOut }: { onSignOut: () => void }) {
+  return (
+    <Stack.Navigator screenOptions={{ headerShown: false }}>
+      <Stack.Screen name="ProfileMain">
+        {() => <ProfileScreen onAuthenticate={onSignOut} />}
+      </Stack.Screen>
+      <Stack.Screen name="AboutUs" component={AboutUsScreen} />
+      <Stack.Screen name="Policy" component={PolicyScreen} />
     </Stack.Navigator>
   );
 }
@@ -80,6 +96,8 @@ function LoginTabStack({ onAuthenticate }: { onAuthenticate: () => void }) {
         )}
       </Stack.Screen>
       <Stack.Screen name="BlogDetails" component={BlogDetailsScreen} />
+      <Stack.Screen name="AboutUs" component={AboutUsScreen} />
+      <Stack.Screen name="Policy" component={PolicyScreen} />
 
     </Stack.Navigator>
   );
@@ -139,17 +157,15 @@ function MainTabs({ onAuthenticate, isAuthenticated }: MainTabsProps) {
 
       {/* DYNAMIC PROFILE TAB CONTAINER */}
       {isAuthenticated ? (
-        // 1. Active Login Session: Show standard profile parameters with bottom tab bar preserved
         <Tab.Screen
           name="Profile"
           options={{
             tabBarIcon: ({ color, size }) => <User size={size} color={color} />,
           }}
         >
-          {() => <ProfileScreen onAuthenticate={() => onAuthenticate(false)} />}
+          {() => <ProfileStack onSignOut={() => onAuthenticate(false)} />}
         </Tab.Screen>
       ) : (
-        // 2. Clear Guest View State: Embeds the Login Stack cleanly INSIDE the tab shell parameters
         <Tab.Screen
           name="Profile"
           options={{

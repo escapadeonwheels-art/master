@@ -1,89 +1,119 @@
-import { useState, useEffect } from 'react';
-import { View, Text, Image, StyleSheet, ScrollView, TouchableOpacity, Dimensions, ActivityIndicator, Platform } from 'react-native';
+import { useState, useEffect, useMemo } from 'react';
+import {
+  View,
+  Text,
+  Image,
+  StyleSheet,
+  ScrollView,
+  TouchableOpacity,
+  ActivityIndicator,
+  Platform,
+  useWindowDimensions,
+  Share,
+  Linking,
+  Alert,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Star, MapPin, ArrowLeft, Clock } from 'phosphor-react-native';
+import {
+  MapPin,
+  ArrowLeft,
+  Clock,
+  Compass,
+  ListChecks,
+  BookOpenText,
+  CheckCircle,
+  XCircle,
+  CalendarBlank,
+  ArrowUpRight,
+  Star,
+  ShareNetwork,
+  WhatsappLogo,
+  PhoneCall,
+} from 'phosphor-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { colors } from '../../constants/colors';
-import { fetchArticleContent, StrapiRichTextContentNode, fetchArticles } from '../../mock/data'; // Adjust this path to match your data.ts location
+import { typography } from '../../constants/typography';
+import {
+  fetchArticleContent,
+  StrapiRichTextContentNode,
+  fetchArticles,
+  fetchBlogs,
+  BlogPost,
+} from '../../mock/data';
 
 interface BookingDetailsScreenProps {
   route?: any;
   navigation?: any;
 }
 
+type ActiveTab = 'overview' | 'itinerary' | 'stories';
+
+interface ContentSection {
+  id: string;
+  heading: string;
+  blocks: StrapiRichTextContentNode[];
+}
+
+const WHATSAPP_NUMBER = '918240630431';
+const SUPPORT_PHONE = '+918240630431';
+const PRODUCTION_WEB_ORIGIN = 'https://eow-app-1005820341677.us-central1.run.app';
+
+const extractText = (children: any[]): string => {
+  if (!Array.isArray(children)) return '';
+  return children.map((c) => c?.text || '').join('');
+};
+
 export default function BookingDetailsScreen({ route, navigation }: BookingDetailsScreenProps) {
   const insets = useSafeAreaInsets();
-  const [bookingModalVisible, setBookingModalVisible] = useState(false);
-  const [confirmationVisible, setConfirmationVisible] = useState(false);
-  const [confirmationData, setConfirmationData] = useState<any>(null);
-  const [windowDimensions, setWindowDimensions] = useState(Dimensions.get('window'));
+  const { width } = useWindowDimensions();
+  const isDesktop = width >= 900;
 
-  useEffect(() => {
-    const subscription = Dimensions.addEventListener('change', ({ window }) => {
-      setWindowDimensions(window);
-    });
-    return () => subscription?.remove();
-  }, []);
-
-  const isDesktopViewport = Platform.OS === 'web' && windowDimensions.width >= 1024;
-
+  const [activeTab, setActiveTab] = useState<ActiveTab>('overview');
   const [articleContent, setArticleContent] = useState<StrapiRichTextContentNode[]>([]);
   const [isContentLoading, setIsContentLoading] = useState<boolean>(true);
+  const [linkedBlogs, setLinkedBlogs] = useState<BlogPost[]>([]);
+  const [isBlogsLoading, setIsBlogsLoading] = useState<boolean>(false);
 
-  // Extract parameters strictly from navigation parameters route context
   const routeService = route?.params?.service;
   const routeSlug = route?.params?.slug;
 
-  console.log(`[ROUTE PARAM DECONSTRUCTION LOG]
-    📥 Raw route.params payload:`, route?.params, `
-    📝 Ingested routeSlug text: "${routeSlug}"
-    🏷️ Type of routeSlug: "${typeof routeSlug}"
-    📦 Hex-Encoded Representation: "${routeSlug ? encodeURIComponent(routeSlug) : 'N/A'}"
-  `);
+  const [service, setService] = useState<any>(
+    routeService || {
+      id: '',
+      title: 'Loading...',
+      location: 'Loading...',
+      price: 0,
+      rating: 0,
+      reviews: 0,
+      image: '',
+      host: 'Default',
+      type: 'travel',
+      content: [],
+      blogs: [],
+    }
+  );
 
-  const [service, setService] = useState<any>(routeService || {
-    id: '',
-    title: 'Loading...',
-    location: 'Loading...',
-    price: 0,
-    rating: 0,
-    reviews: 0,
-    image: '',
-    host: 'Default',
-    //description: 'Default',
-    type: 'travel',
-    content: [],
-  });
-
-    // TARGETED RESOLUTION LIFECYCLE EFFECT HOOK
+  // Resolve tour from deep-link slug if full object wasn't passed
   useEffect(() => {
     async function resolveArticleFromSlug() {
       if (routeSlug && !routeService) {
         try {
           setIsContentLoading(true);
-          
-          console.log(`[CHECKPOINT 3A - DETAILS ENTRY] Ingested parameter routeSlug: "${routeSlug}"`);
-
-          // 🎯 FIX: Pass it explicitly using the newly supported 'slug' parameter block configuration
           const targetedArticles = await fetchArticles({ slug: routeSlug.trim() });
-
-          
           const matchedArticle = targetedArticles.find((item: any) => {
             const targetSlug = String(routeSlug).toLowerCase().trim();
             const itemSlug = String(item.slug || '').toLowerCase().trim();
             return itemSlug === targetSlug;
           });
-          
+
           if (matchedArticle) {
-            console.log(`[DETAILS MATCH SUCCESS] Found Document ID: ${matchedArticle.id}`);
             setService(matchedArticle);
           } else {
-            console.warn(`[DETAILS MATCH FAILURE] 🚨 Could not resolve slug: "${routeSlug}" even with a targeted fetch query.`);
             setService((prev: any) => ({ ...prev, title: 'Tour Not Found' }));
             setIsContentLoading(false);
           }
         } catch (error) {
-          console.error("Failed resolving deep link content slug structure:", error);
+          console.error('Failed resolving deep link content slug structure:', error);
           setIsContentLoading(false);
         }
       }
@@ -91,7 +121,7 @@ export default function BookingDetailsScreen({ route, navigation }: BookingDetai
     resolveArticleFromSlug();
   }, [routeSlug, routeService]);
 
-  // LAZY LOAD CONTENT ON MOUNT FOR THE SPECIFIC ARTICLE ID
+  // Lazy load full Strapi rich-text body for this tour
   useEffect(() => {
     async function loadFullArticleBody() {
       if (!service.id) {
@@ -100,13 +130,13 @@ export default function BookingDetailsScreen({ route, navigation }: BookingDetai
         }
         return;
       }
-      
+
       try {
         setIsContentLoading(true);
         const contentData = await fetchArticleContent(service.id);
         setArticleContent(contentData);
       } catch (error) {
-        console.error("Failed loading rich text body:", error);
+        console.error('Failed loading rich text body:', error);
       } finally {
         setIsContentLoading(false);
       }
@@ -115,72 +145,404 @@ export default function BookingDetailsScreen({ route, navigation }: BookingDetai
     loadFullArticleBody();
   }, [service.id, routeSlug]);
 
-  const handleBookNow = () => {};
-  const handleConfirmBooking = () => { setBookingModalVisible(true); };
-  const handleCloseBookingModal = () => { setBookingModalVisible(false); };
-  const handleRetryBooking = () => { handleConfirmBooking(); };
-  const handleViewBooking = () => { handleCloseBookingModal(); navigation?.navigate('Bookings' as never); };
+  // Load related blogs linked to this tour in Strapi
+  useEffect(() => {
+    let active = true;
+    async function loadRelatedBlogs() {
+      const directBlogs = service?.blogs || service?.relatedBlogs;
+      if (Array.isArray(directBlogs) && directBlogs.length > 0) {
+        setLinkedBlogs(
+          directBlogs.map((b: any, idx: number) => ({
+            id: String(b.documentId || b.id || idx),
+            title: b.title || '',
+            slug: b.slug || '',
+            summary: b.summary || b.description || '',
+            publishedAt: b.publishedAt || '',
+            image: b.image?.url || '',
+            content: b.content || [],
+            relatedArticles: [],
+          }))
+        );
+        return;
+      }
 
-  const handleBookingConfirm = (data: any) => {
-    setBookingModalVisible(false);
-    setConfirmationData({
-      confirmationNumber: `AIRBNB-${Date.now().toString().slice(-6)}`,
-      checkInDate: data?.checkInDate || '2024-01-15',
-      checkOutDate: data?.checkOutDate || '2024-01-20',
-      guests: data?.guests || 2,
-      totalPrice: data?.totalPrice || 1320,
-      ...data,
-    });
-    setConfirmationVisible(true);
+      if (!service.id && !service.slug) return;
+      try {
+        setIsBlogsLoading(true);
+        const allBlogs = await fetchBlogs(1, 50);
+        if (!active) return;
+
+        const matching = allBlogs.filter((blog) =>
+          blog.relatedArticles?.some(
+            (rel) =>
+              (service.id && String(rel.id) === String(service.id)) ||
+              (service.slug &&
+                rel.slug &&
+                String(rel.slug).toLowerCase().trim() ===
+                  String(service.slug).toLowerCase().trim())
+          )
+        );
+        setLinkedBlogs(matching);
+      } catch (err) {
+        console.error('Failed loading related blogs:', err);
+      } finally {
+        if (active) setIsBlogsLoading(false);
+      }
+    }
+
+    loadRelatedBlogs();
+    return () => {
+      active = false;
+    };
+  }, [service.id, service.slug, service?.blogs, service?.relatedBlogs]);
+
+  // Share current tour link using the exact browser deep-link URL
+  const handleShareTour = async () => {
+    const slugPart = String(service.slug || routeSlug || '').trim();
+    const origin =
+      Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.origin
+        ? window.location.origin
+        : PRODUCTION_WEB_ORIGIN;
+
+    // On web, prefer the active browser URL if it already carries the tour slug; otherwise construct /explore/<slug>
+    let shareUrl = slugPart ? `${origin}/explore/${encodeURIComponent(slugPart)}` : origin;
+    if (
+      Platform.OS === 'web' &&
+      typeof window !== 'undefined' &&
+      window.location?.href &&
+      slugPart &&
+      window.location.href.toLowerCase().includes(slugPart.toLowerCase())
+    ) {
+      shareUrl = window.location.href;
+    }
+
+    const message = `Check out "${service.title}"${
+      service.location ? ` in ${service.location}` : ''
+    } on Escapade on Wheels!\n${shareUrl}`;
+
+    try {
+      if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.share) {
+        await navigator.share({
+          title: service.title || 'Escapade on Wheels Tour',
+          text: message,
+          url: shareUrl,
+        });
+        return;
+      }
+
+      await Share.share({
+        title: service.title || 'Escapade on Wheels Tour',
+        message,
+        url: shareUrl,
+      });
+    } catch (error: any) {
+      if (
+        Platform.OS === 'web' &&
+        typeof navigator !== 'undefined' &&
+        navigator.clipboard
+      ) {
+        await navigator.clipboard.writeText(shareUrl);
+        window.alert('Tour link copied to clipboard!');
+      } else if (error?.name !== 'AbortError') {
+        console.warn('Share failed:', error);
+      }
+    }
   };
 
-  // The Parser Function
-  const renderJsonToNative = (nodes: any[]) => {
-    if (!Array.isArray(nodes) || nodes.length === 0) return null;
+  // Direct WhatsApp Enquiry with pre-filled tour details
+  const handleWhatsAppEnquiry = async () => {
+    const tourTitle = service.title && service.title !== 'Loading...' ? service.title : 'a tour';
+    const durationPart =
+      service.duration && service.duration > 0 ? ` (${service.duration} Days)` : '';
+    const pricePart = service.price ? ` listed at ${service.price}` : '';
+    const text = `Hi Escapade on Wheels! I'm interested in booking/enquiring about "${tourTitle}"${durationPart}${pricePart}. Please share available dates and details.`;
 
-    const renderInlineText = (children: any[]) => {
-      if (!Array.isArray(children)) return null;
-      
-      return children.map((child, idx) => {
-        const inlineStyle = [
-          child.bold && { fontWeight: 'bold' as const },
-          child.italic && { fontStyle: 'italic' as const },
-          child.underline && { textDecorationLine: 'underline' as const }
-        ].filter(Boolean);
+    const waUrl = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(text)}`;
+    try {
+      const supported = await Linking.canOpenURL(waUrl);
+      if (supported || Platform.OS === 'web') {
+        await Linking.openURL(waUrl);
+      } else {
+        Alert.alert('WhatsApp Unavailable', `Please reach us at +${WHATSAPP_NUMBER}`);
+      }
+    } catch (err) {
+      console.error('Failed opening WhatsApp:', err);
+    }
+  };
 
-        return (
-          <Text key={idx} style={inlineStyle}>
-            {child.text}
-          </Text>
-        );
-      });
+  const handleCallEnquiry = async () => {
+    const telUrl = `tel:${SUPPORT_PHONE}`;
+    try {
+      await Linking.openURL(telUrl);
+    } catch (err) {
+      console.error('Failed opening dialer:', err);
+    }
+  };
+
+  // Split Strapi H3 sections cleanly into Overview vs Itinerary
+  const { overviewSections, itinerarySections } = useMemo(() => {
+    if (!Array.isArray(articleContent) || articleContent.length === 0) {
+      return { overviewSections: [], itinerarySections: [] };
+    }
+
+    const allSections: ContentSection[] = [];
+    let current: ContentSection = {
+      id: 'intro-0',
+      heading: '',
+      blocks: [],
     };
 
-    return nodes.map((node, index) => {
-      if (node.type === 'heading' || node.type === 'paragraph') {
-        const hasContent = node.children?.some((c: any) => c.text?.trim());
-        if (!hasContent) return null;
+    articleContent.forEach((node, idx) => {
+      if (node.type === 'heading') {
+        const headingText = extractText(node.children).trim();
+        if (current.heading || current.blocks.length > 0) {
+          allSections.push(current);
+        }
+        current = {
+          id: `sec-${idx}`,
+          heading: headingText,
+          blocks: [],
+        };
+      } else {
+        const hasContent =
+          node.type === 'list'
+            ? Array.isArray(node.children) && node.children.length > 0
+            : extractText(node.children).trim().length > 0;
+        if (hasContent) {
+          current.blocks.push(node);
+        }
+      }
+    });
 
-        return node.type === 'heading' ? (
-          <Text key={index} style={styles.nativeH3}>
-            {renderInlineText(node.children)}
-          </Text>
-        ) : (
-          <Text key={index} style={styles.nativeParagraph}>
+    if (current.heading || current.blocks.length > 0) {
+      allSections.push(current);
+    }
+
+    const overview: ContentSection[] = [];
+    const itinerary: ContentSection[] = [];
+    let inItineraryBlock = false;
+
+    allSections.forEach((sec) => {
+      const lower = sec.heading.toLowerCase();
+
+      if (
+        lower.includes('itinerary') ||
+        lower.includes('day-wise') ||
+        lower.includes('day wise') ||
+        lower.includes('schedule')
+      ) {
+        inItineraryBlock = true;
+        if (sec.blocks.length > 0) {
+          itinerary.push(sec);
+        }
+        return;
+      }
+
+      if (
+        lower.includes('inclusion') ||
+        lower.includes('exclusion') ||
+        lower.includes('included') ||
+        lower.includes('not included') ||
+        lower.includes('highlight') ||
+        lower.includes('note') ||
+        lower.includes('policy') ||
+        lower.includes('things to carry') ||
+        lower.includes('cancellation') ||
+        lower.includes('cost')
+      ) {
+        inItineraryBlock = false;
+        overview.push(sec);
+        return;
+      }
+
+      const isDayHeading = /^day\s*\d+/i.test(sec.heading);
+      if (isDayHeading || inItineraryBlock) {
+        itinerary.push(sec);
+      } else {
+        overview.push(sec);
+      }
+    });
+
+    if (itinerary.length === 0) {
+      const extractedDays: ContentSection[] = [];
+      const cleanedOverview: ContentSection[] = [];
+
+      overview.forEach((sec) => {
+        const dayBlocks: StrapiRichTextContentNode[] = [];
+        const nonDayBlocks: StrapiRichTextContentNode[] = [];
+
+        sec.blocks.forEach((b) => {
+          const txt =
+            b.type === 'list'
+              ? b.children.map((li) => extractText(li.children)).join(' ')
+              : extractText(b.children);
+          if (/^day\s*\d+\s*[:\-–]/i.test(txt.trim())) {
+            dayBlocks.push(b);
+          } else {
+            nonDayBlocks.push(b);
+          }
+        });
+
+        if (dayBlocks.length > 0) {
+          dayBlocks.forEach((db, i) => {
+            const raw = extractText((db as any).children).trim();
+            const match = raw.match(/^(day\s*\d+\s*[:\-–]?\s*[^.\n]*)(.*)$/i);
+            extractedDays.push({
+              id: `auto-day-${i}`,
+              heading: match?.[1]?.trim() || `Day ${i + 1}`,
+              blocks: match?.[2]?.trim()
+                ? [
+                    {
+                      type: 'paragraph',
+                      children: [{ type: 'text', text: match[2].trim() }],
+                    },
+                  ]
+                : [],
+            });
+          });
+        }
+
+        if (sec.heading || nonDayBlocks.length > 0) {
+          cleanedOverview.push({ ...sec, blocks: nonDayBlocks });
+        }
+      });
+
+      if (extractedDays.length > 0) {
+        return { overviewSections: cleanedOverview, itinerarySections: extractedDays };
+      }
+    }
+
+    return { overviewSections: overview, itinerarySections: itinerary };
+  }, [articleContent]);
+
+  const renderInlineText = (children: any[]) => {
+    if (!Array.isArray(children)) return null;
+    return children.map((child, idx) => {
+      const inlineStyle = [
+        child.bold && { fontWeight: '700' as const },
+        child.italic && { fontStyle: 'italic' as const },
+        child.underline && { textDecorationLine: 'underline' as const },
+      ].filter(Boolean);
+
+      return (
+        <Text key={idx} style={inlineStyle}>
+          {child.text}
+        </Text>
+      );
+    });
+  };
+
+  // Renders Overview blocks with dedicated styling for Included (green ticks) & Not Included (red crosses)
+  const renderOverviewBlocks = (section: ContentSection) => {
+    const normalizedHeading = section.heading.toLowerCase().trim();
+    const startsWithExclusion =
+      normalizedHeading.includes('not included') || normalizedHeading.includes('exclusion');
+    const startsWithInclusion =
+      !startsWithExclusion &&
+      (normalizedHeading.includes('included') || normalizedHeading.includes('inclusion'));
+
+    let mode: 'default' | 'included' | 'excluded' = startsWithExclusion
+      ? 'excluded'
+      : startsWithInclusion
+      ? 'included'
+      : 'default';
+
+    return section.blocks.map((node, index) => {
+      if (node.type === 'paragraph') {
+        const plain = extractText(node.children).trim();
+        if (!plain) return null;
+
+        const cleanLabel = plain.replace(/[:\-–]+$/, '').trim().toLowerCase();
+
+        if (cleanLabel === 'included' || cleanLabel === 'inclusions' || cleanLabel === "what's included") {
+          mode = 'included';
+          return (
+            <View key={index} style={[styles.sectionHeaderRow, { marginTop: 18 }]}>
+              <View style={styles.headingAccentBar} />
+              <Text style={styles.sectionHeading}>{plain.replace(/[:]+$/, '')}</Text>
+            </View>
+          );
+        }
+
+        if (
+          cleanLabel === 'not included' ||
+          cleanLabel === 'exclusions' ||
+          cleanLabel === "what's not included"
+        ) {
+          mode = 'excluded';
+          return (
+            <View key={index} style={[styles.sectionHeaderRow, { marginTop: 18 }]}>
+              <View style={styles.headingAccentBar} />
+              <Text style={styles.sectionHeading}>{plain.replace(/[:]+$/, '')}</Text>
+            </View>
+          );
+        }
+
+        if (mode === 'included') {
+          return (
+            <View key={index} style={styles.includedRowCard}>
+              <CheckCircle size={20} color="#16A34A" weight="fill" />
+              <Text style={styles.includedItemText}>{renderInlineText(node.children)}</Text>
+            </View>
+          );
+        }
+
+        if (mode === 'excluded') {
+          return (
+            <View key={index} style={styles.excludedRowCard}>
+              <XCircle size={20} color="#DC2626" weight="fill" />
+              <Text style={styles.excludedItemText}>{renderInlineText(node.children)}</Text>
+            </View>
+          );
+        }
+
+        return (
+          <Text key={index} style={styles.paragraph}>
             {renderInlineText(node.children)}
           </Text>
         );
       }
 
       if (node.type === 'list') {
+        if (mode === 'included') {
+          return (
+            <View key={index} style={styles.statusListGroup}>
+              {node.children?.map((listItem: any, itemIdx: number) => (
+                <View key={itemIdx} style={styles.includedRowCard}>
+                  <CheckCircle size={20} color="#16A34A" weight="fill" />
+                  <Text style={styles.includedItemText}>
+                    {renderInlineText(listItem.children)}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          );
+        }
+
+        if (mode === 'excluded') {
+          return (
+            <View key={index} style={styles.statusListGroup}>
+              {node.children?.map((listItem: any, itemIdx: number) => (
+                <View key={itemIdx} style={styles.excludedRowCard}>
+                  <XCircle size={20} color="#DC2626" weight="fill" />
+                  <Text style={styles.excludedItemText}>
+                    {renderInlineText(listItem.children)}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          );
+        }
+
         return (
-          <View key={index} style={styles.listContainer}>
+          <View key={index} style={styles.highlightGrid}>
             {node.children?.map((listItem: any, itemIdx: number) => (
-              <View key={itemIdx} style={styles.listItemRow}>
-                <Text style={styles.bulletPoint}>
-                  {node.format === 'ordered' ? `${itemIdx + 1}. ` : '• '}
-                </Text>
-                <Text style={styles.listItemText}>
+              <View
+                key={itemIdx}
+                style={[styles.highlightChip, isDesktop && styles.highlightChipDesktop]}
+              >
+                <CheckCircle size={18} color={colors.primary} weight="fill" />
+                <Text style={styles.highlightChipText}>
                   {renderInlineText(listItem.children)}
                 </Text>
               </View>
@@ -193,29 +555,97 @@ export default function BookingDetailsScreen({ route, navigation }: BookingDetai
     });
   };
 
+  const renderItineraryBlocks = (blocks: StrapiRichTextContentNode[]) => {
+    return blocks.map((node, index) => {
+      if (node.type === 'paragraph') {
+        const hasContent = node.children?.some((c: any) => c.text?.trim());
+        if (!hasContent) return null;
+        return (
+          <Text key={index} style={styles.paragraph}>
+            {renderInlineText(node.children)}
+          </Text>
+        );
+      }
+
+      if (node.type === 'list') {
+        return (
+          <View key={index} style={styles.itineraryBulletGroup}>
+            {node.children?.map((listItem: any, itemIdx: number) => (
+              <View key={itemIdx} style={styles.bulletRow}>
+                <View style={styles.bulletDot} />
+                <Text style={styles.bulletText}>{renderInlineText(listItem.children)}</Text>
+              </View>
+            ))}
+          </View>
+        );
+      }
+
+      return null;
+    });
+  };
+
+  const handleOpenBlog = (blog: BlogPost) => {
+    const params =
+      Array.isArray(blog.content) && blog.content.length > 0
+        ? { slug: blog.slug, blog }
+        : { slug: blog.slug };
+
+    const state = navigation?.getState?.();
+    if (state?.routeNames?.includes('BlogDetails')) {
+      navigation.navigate('BlogDetails', params);
+      return;
+    }
+
+    const parentNav = navigation?.getParent?.();
+    if (parentNav) {
+      parentNav.navigate('Blogs', {
+        screen: 'BlogDetails',
+        params,
+      });
+      return;
+    }
+
+    navigation?.navigate('BlogDetails', params);
+  };
+
   return (
-    <View style={[styles.container, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
-      {/* Header */}
+    <View style={[styles.container, { paddingTop: insets.top }]}>
+      {/* Sticky Top Header with Share Button */}
       <View style={styles.header}>
-        <TouchableOpacity style={styles.backButton} onPress={() => navigation?.goBack()}>
-          <ArrowLeft size={24} color={colors.dark} weight="bold" />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>Tour Details</Text>
-        <View style={styles.spacer} />
+        <View style={styles.headerInner}>
+          <TouchableOpacity style={styles.iconCircleButton} onPress={() => navigation?.goBack()}>
+            <ArrowLeft size={20} color={colors.dark} weight="bold" />
+          </TouchableOpacity>
+
+          <Text style={styles.headerTitle} numberOfLines={1}>
+            Tour Details
+          </Text>
+
+          <TouchableOpacity
+            style={styles.iconCircleButton}
+            onPress={handleShareTour}
+            accessibilityLabel="Share Tour"
+          >
+            <ShareNetwork size={20} color={colors.dark} weight="bold" />
+          </TouchableOpacity>
+        </View>
       </View>
 
-      {/* Prominent yellow price ticker row aligned cleanly to the left side */}
+      {/* Prominent Yellow Package Cost Bar */}
       <View style={styles.costTickerRow}>
-        <Text style={styles.costLabel}>Package Cost:</Text>
-        <View style={styles.yellowStickerBadge}>
-          <Text style={styles.stickerText}>
-            {service.price} <Text style={styles.stickerLabelText}>Onwards</Text>
-            {service.duration !== undefined && service.duration > 0 && (
-              <Text style={styles.stickerLabelText}>
-                {' • '}{service.duration} {service.duration === 1 ? 'Day' : 'Days'}
-              </Text>
-            )}
-          </Text>
+        <View style={styles.costTickerInner}>
+          <Text style={styles.costLabel}>Package Cost:</Text>
+          <View style={styles.yellowStickerBadge}>
+            <Text style={styles.stickerText}>
+              {service.price} <Text style={styles.stickerLabelText}>Onwards</Text>
+              {service.duration !== undefined && service.duration > 0 && (
+                <Text style={styles.stickerLabelText}>
+                  {' • '}
+                  {service.duration} {service.duration === 1 ? 'Day' : 'Days'}
+                </Text>
+              )}
+            </Text>
+          </View>
         </View>
       </View>
 
@@ -224,84 +654,370 @@ export default function BookingDetailsScreen({ route, navigation }: BookingDetai
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[
           styles.scrollContainer,
-          isDesktopViewport && { maxWidth: 1200, width: '100%', alignSelf: 'center' }
+          { paddingBottom: insets.bottom + 104 },
         ]}
       >
-        {/* 1. Wrapped the picture frame inside a padding structure helper to inject margins on mobile screen viewports */}
-        <View style={[
-          styles.imageOuterWrapper,
-          isDesktopViewport && styles.imageOuterWrapperDesktop
-        ]}>
-          <View style={[
-            styles.imageContainer, 
-            isDesktopViewport && styles.imageContainerDesktop
-          ]}>
-            <Image 
-              source={{ uri: service.image }} 
-              style={styles.image}
-              resizeMode={isDesktopViewport ? 'contain' : 'cover'} 
-            />
-            {!isDesktopViewport && <LinearGradient colors={['transparent', 'rgba(0,0,0,0.4)']} style={styles.gradient} />}
-          </View>
-        </View>
-
-        {/* Title Section */}
-        <View style={styles.titleSection}>
-          <Text style={styles.title}>{service.title}</Text>
-          <View style={styles.locationRow}>
-            <MapPin size={16} color={colors.gray} weight="bold" />
-            <Text style={styles.location}>{service.location}</Text>
-          </View>
-
-          {service.duration !== undefined && service.duration > 0 && (
-            <View style={styles.durationRow}>
-              <Clock size={16} color={colors.primary || colors.gray} weight="bold" />
-              <Text style={styles.durationText}>
-                Duration: {service.duration} {service.duration === 1 ? 'Day' : 'Days'}
-              </Text>
+        <View style={styles.maxWidthContainer}>
+          {/* Hero Card: Image + Title + Metadata */}
+          <View style={styles.heroCard}>
+            <View style={[styles.imageContainer, isDesktop && styles.imageContainerDesktop]}>
+              <Image
+                source={{ uri: service.image }}
+                style={styles.image}
+                resizeMode={isDesktop ? 'contain' : 'cover'}
+              />
+              {!isDesktop && (
+                <LinearGradient
+                  colors={['transparent', 'rgba(0,0,0,0.45)']}
+                  style={styles.gradient}
+                />
+              )}
             </View>
-          )}
 
-        </View>
+            <View style={styles.titleSection}>
+              <Text style={[styles.title, isDesktop && styles.titleDesktop]}>
+                {service.title}
+              </Text>
 
-        {/* Description/Content Section */}
-        <View style={styles.descriptionSection}>
+              <View style={styles.metaPillsRow}>
+                {!!service.location && (
+                  <View style={styles.metaPill}>
+                    <MapPin size={15} color={colors.primary} weight="bold" />
+                    <Text style={styles.metaPillText}>{service.location}</Text>
+                  </View>
+                )}
+
+                {service.duration !== undefined && service.duration > 0 && (
+                  <View style={styles.metaPill}>
+                    <Clock size={15} color={colors.primary} weight="bold" />
+                    <Text style={styles.metaPillText}>
+                      {service.duration} {service.duration === 1 ? 'Day' : 'Days'}
+                    </Text>
+                  </View>
+                )}
+              </View>
+            </View>
+          </View>
+
+          {/* 3-Tab Segmented Bar */}
+          <View style={styles.tabBar}>
+            <TouchableOpacity
+              style={[styles.tabButton, activeTab === 'overview' && styles.tabButtonActive]}
+              onPress={() => setActiveTab('overview')}
+              activeOpacity={0.8}
+            >
+              <Compass
+                size={17}
+                color={activeTab === 'overview' ? colors.primary : '#64748B'}
+                weight={activeTab === 'overview' ? 'fill' : 'bold'}
+              />
+              <Text
+                style={[styles.tabLabel, activeTab === 'overview' && styles.tabLabelActive]}
+              >
+                Overview
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[styles.tabButton, activeTab === 'itinerary' && styles.tabButtonActive]}
+              onPress={() => setActiveTab('itinerary')}
+              activeOpacity={0.8}
+            >
+              <ListChecks
+                size={17}
+                color={activeTab === 'itinerary' ? colors.primary : '#64748B'}
+                weight={activeTab === 'itinerary' ? 'fill' : 'bold'}
+              />
+              <Text
+                style={[styles.tabLabel, activeTab === 'itinerary' && styles.tabLabelActive]}
+              >
+                Itinerary
+                {itinerarySections.length > 0 ? ` (${itinerarySections.length})` : ''}
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[styles.tabButton, activeTab === 'stories' && styles.tabButtonActive]}
+              onPress={() => setActiveTab('stories')}
+              activeOpacity={0.8}
+            >
+              <BookOpenText
+                size={17}
+                color={activeTab === 'stories' ? colors.primary : '#64748B'}
+                weight={activeTab === 'stories' ? 'fill' : 'bold'}
+              />
+              <Text
+                style={[styles.tabLabel, activeTab === 'stories' && styles.tabLabelActive]}
+              >
+                Stories & Reviews
+              </Text>
+            </TouchableOpacity>
+          </View>
+
+          {/* Tab Content Area */}
           {isContentLoading ? (
-            <View style={styles.loaderContainer}>
-              <ActivityIndicator size="small" color={colors.primary || '#000'} />
-              <Text style={styles.loadingText}>Loading article details...</Text>
+            <View style={styles.loaderCard}>
+              <ActivityIndicator size="large" color={colors.primary} />
+              <Text style={styles.loadingText}>Loading tour details...</Text>
             </View>
           ) : (
-            renderJsonToNative(articleContent)
+            <>
+              {/* TAB 1: OVERVIEW */}
+              {activeTab === 'overview' && (
+                <View style={styles.tabContentWrapper}>
+                  {overviewSections.length > 0 ? (
+                    overviewSections.map((sec) => (
+                      <View key={sec.id} style={styles.editorialCard}>
+                        {!!sec.heading && (
+                          <View style={styles.sectionHeaderRow}>
+                            <View style={styles.headingAccentBar} />
+                            <Text style={styles.sectionHeading}>{sec.heading}</Text>
+                          </View>
+                        )}
+                        {renderOverviewBlocks(sec)}
+                      </View>
+                    ))
+                  ) : (
+                    <View style={styles.editorialCard}>
+                      <Text style={styles.emptyStateText}>
+                        Overview details for this tour will be updated soon.
+                      </Text>
+                    </View>
+                  )}
+                </View>
+              )}
+
+              {/* TAB 2: ITINERARY */}
+              {activeTab === 'itinerary' && (
+                <View style={styles.tabContentWrapper}>
+                  {itinerarySections.length > 0 ? (
+                    itinerarySections.map((daySec, idx) => (
+                      <View key={daySec.id} style={styles.itineraryCard}>
+                        <View style={styles.itineraryHeader}>
+                          <View style={styles.dayBadge}>
+                            <Text style={styles.dayBadgeText}>{idx + 1}</Text>
+                          </View>
+                          <Text style={styles.itineraryHeading}>
+                            {daySec.heading || `Day ${idx + 1}`}
+                          </Text>
+                        </View>
+                        <View style={styles.itineraryBody}>
+                          {renderItineraryBlocks(daySec.blocks)}
+                        </View>
+                      </View>
+                    ))
+                  ) : (
+                    <View style={styles.editorialCard}>
+                      <Text style={styles.emptyStateText}>
+                        Detailed day-by-day itinerary is not listed separately for this tour.
+                      </Text>
+                    </View>
+                  )}
+                </View>
+              )}
+
+              {/* TAB 3: STORIES & REVIEWS */}
+              {activeTab === 'stories' && (
+                <View style={styles.tabContentWrapper}>
+                  <View style={styles.editorialCard}>
+                    <View style={styles.sectionHeaderRow}>
+                      <View style={styles.headingAccentBar} />
+                      <Text style={styles.sectionHeading}>Related Travel Stories & Blogs</Text>
+                    </View>
+
+                    {isBlogsLoading ? (
+                      <ActivityIndicator
+                        size="small"
+                        color={colors.primary}
+                        style={{ marginVertical: 16 }}
+                      />
+                    ) : linkedBlogs.length > 0 ? (
+                      <View style={[styles.blogsGrid, isDesktop && styles.blogsGridDesktop]}>
+                        {linkedBlogs.map((blog) => (
+                          <TouchableOpacity
+                            key={blog.id}
+                            style={[styles.blogCard, isDesktop && styles.blogCardDesktop]}
+                            activeOpacity={0.85}
+                            onPress={() => handleOpenBlog(blog)}
+                          >
+                            {!!blog.image && (
+                              <Image source={{ uri: blog.image }} style={styles.blogImage} />
+                            )}
+                            <View style={styles.blogBody}>
+                              {!!blog.publishedAt && (
+                                <View style={styles.blogDateRow}>
+                                  <CalendarBlank size={13} color={colors.gray} />
+                                  <Text style={styles.blogDateText}>
+                                    {new Date(blog.publishedAt).toLocaleDateString('en-IN', {
+                                      day: 'numeric',
+                                      month: 'short',
+                                      year: 'numeric',
+                                    })}
+                                  </Text>
+                                </View>
+                              )}
+                              <Text style={styles.blogTitle} numberOfLines={2}>
+                                {blog.title}
+                              </Text>
+                              {!!blog.summary && (
+                                <Text style={styles.blogSummary} numberOfLines={2}>
+                                  {blog.summary}
+                                </Text>
+                              )}
+                              <View style={styles.blogLinkRow}>
+                                <Text style={styles.blogLinkText}>Read Travel Story</Text>
+                                <ArrowUpRight size={16} color={colors.primary} weight="bold" />
+                              </View>
+                            </View>
+                          </TouchableOpacity>
+                        ))}
+                      </View>
+                    ) : (
+                      <Text style={styles.emptyStateText}>
+                        No travel stories linked to this expedition yet. Explore all stories in the
+                        Blogs tab!
+                      </Text>
+                    )}
+                  </View>
+
+                  <View style={styles.editorialCard}>
+                    <View style={styles.sectionHeaderRow}>
+                      <View style={styles.headingAccentBar} />
+                      <Text style={styles.sectionHeading}>Traveler Reviews</Text>
+                    </View>
+                    <View style={styles.reviewsPlaceholderBox}>
+                      <Star size={28} color="#F59E0B" weight="duotone" />
+                      <Text style={styles.reviewsPlaceholderTitle}>
+                        Verified Traveler Reviews Coming Soon
+                      </Text>
+                      <Text style={styles.reviewsPlaceholderSub}>
+                        We are collecting verified feedback and trip ratings from our past
+                        explorers on this route.
+                      </Text>
+                    </View>
+                  </View>
+                </View>
+              )}
+            </>
           )}
         </View>
-
-        <View style={{ height: 100 }} />
       </ScrollView>
+
+      {/* Sticky Bottom Booking / Enquiry CTA Bar */}
+      <View style={[styles.stickyCtaBar, { paddingBottom: Math.max(insets.bottom, 12) }]}>
+        <View style={styles.stickyCtaInner}>
+          <View style={styles.ctaPriceCol}>
+            <Text style={styles.ctaPriceLabel}>STARTING FROM</Text>
+            <View style={styles.ctaPriceValueRow}>
+              <Text style={styles.ctaPriceValue}>{service.price || 'On Request'}</Text>
+              {service.duration !== undefined && service.duration > 0 && (
+                <Text style={styles.ctaDurationSub}>
+                  {' '}
+                  • {service.duration} {service.duration === 1 ? 'Day' : 'Days'}
+                </Text>
+              )}
+            </View>
+          </View>
+
+          <View style={styles.ctaButtonsRow}>
+            <TouchableOpacity
+              style={styles.callCtaButton}
+              onPress={handleCallEnquiry}
+              activeOpacity={0.85}
+              accessibilityLabel="Call to Enquire"
+            >
+              <PhoneCall size={20} color={colors.dark} weight="bold" />
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.whatsappCtaButton}
+              onPress={handleWhatsAppEnquiry}
+              activeOpacity={0.88}
+            >
+              <WhatsappLogo size={20} color="#FFFFFF" weight="fill" />
+              <Text style={styles.whatsappCtaText}>Enquire Now</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </View>
     </View>
   );
 }
 
+const cardShadow = Platform.select({
+  ios: {
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.06,
+    shadowRadius: 12,
+  },
+  android: { elevation: 3 },
+  web: { boxShadow: '0px 4px 16px rgba(15, 23, 42, 0.06)' },
+});
+
+const stickyBarShadow = Platform.select({
+  ios: {
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: -4 },
+    shadowOpacity: 0.08,
+    shadowRadius: 12,
+  },
+  android: { elevation: 10 },
+  web: { boxShadow: '0px -4px 20px rgba(15, 23, 42, 0.08)' },
+});
+
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#fff' },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'between', paddingHorizontal: 16, height: 56 },
-  backButton: { padding: 4 },
-  headerTitle: { fontSize: 18, fontWeight: '600', color: colors.dark, flex: 1, textAlign: 'center' },
-  spacer: { width: 32 },
-  
+  container: { flex: 1, backgroundColor: '#F8FAFC' },
+  header: {
+    backgroundColor: '#FFFFFF',
+    borderBottomWidth: 1,
+    borderBottomColor: '#E2E8F0',
+    alignItems: 'center',
+  },
+  headerInner: {
+    width: '100%',
+    maxWidth: 980,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    height: 56,
+  },
+  iconCircleButton: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerTitle: {
+    fontSize: 17,
+    fontFamily: typography.bold,
+    color: colors.dark,
+    flex: 1,
+    textAlign: 'center',
+    marginHorizontal: 8,
+  },
+
   costTickerRow: {
+    backgroundColor: '#FAFFA0',
+    borderBottomWidth: 1,
+    borderBottomColor: '#E5E7EB',
+    alignItems: 'center',
+  },
+  costTickerInner: {
+    width: '100%',
+    maxWidth: 980,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'flex-start',
     gap: 12,
     paddingHorizontal: 16,
     paddingVertical: 10,
-    backgroundColor: '#FAFFA0',
-    borderBottomWidth: 1,
-    borderBottomColor: '#EEEEEE',
   },
   costLabel: {
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '700',
     color: colors.dark,
     textTransform: 'uppercase',
@@ -330,47 +1046,446 @@ const styles = StyleSheet.create({
   },
 
   content: { flex: 1 },
-  scrollContainer: { paddingBottom: 16 },
-  
-  // 2. Added mobile margin shell spacing variables
-  imageOuterWrapper: {
-    width: '100%',
-    paddingHorizontal: 16, // Beautiful structural gutters around left and right of the image asset on mobile
-    marginTop: 16,
+  scrollContainer: {
+    paddingHorizontal: 16,
+    paddingTop: 16,
+    alignItems: 'center',
   },
-  imageOuterWrapperDesktop: {
-    paddingHorizontal: 0, // Clears the mobile outer buffer container when using the desktop layout limiter shell
-    marginTop: 0,
-  },
-  imageContainer: { 
+  maxWidthContainer: {
     width: '100%',
-    height: 220, // Adjusted layout scale slightly to match narrow mobile card container dimensions nicely
-    position: 'relative', 
-    backgroundColor: '#f8f9fa',
-    borderRadius: 12, // Smooth corner radius curves blending beautifully with surrounding context fields
+    maxWidth: 980,
+  },
+
+  heroCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
     overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    marginBottom: 16,
+    ...cardShadow,
+  },
+  imageContainer: {
+    width: '100%',
+    height: 230,
+    position: 'relative',
+    backgroundColor: '#F1F5F9',
   },
   imageContainerDesktop: {
-    height: 450,
-    backgroundColor: '#f8f9fa',
-    borderRadius: 8,
-    marginTop: 16,
+    height: 420,
   },
   image: { width: '100%', height: '100%' },
   gradient: { ...StyleSheet.absoluteFillObject },
-  titleSection: { padding: 16 },
-  title: { fontSize: 24, fontWeight: 'bold', color: colors.dark, marginBottom: 8 },
-  locationRow: { flexDirection: 'row', alignItems: 'center' },
-  location: { fontSize: 14, color: colors.gray, marginLeft: 4 },
-  durationRow: { flexDirection: 'row', alignItems: 'center', marginTop: 6 },
-  durationText: { fontSize: 14, fontWeight: '600', color: colors.dark, marginLeft: 6 },
-  descriptionSection: { paddingHorizontal: 16, marginTop: 8 },
-  nativeH3: { fontSize: 20, fontWeight: 'bold', marginVertical: 12, color: colors.dark },
-  nativeParagraph: { fontSize: 16, lineHeight: 24, color: colors.dark, marginBottom: 12 },
-  listContainer: { marginVertical: 8, paddingLeft: 8 },
-  listItemRow: { flexDirection: 'row', alignItems: 'flex-start', marginBottom: 6 },
-  bulletPoint: { fontSize: 16, marginRight: 6, color: colors.dark },
-  listItemText: { fontSize: 16, lineHeight: 22, color: colors.dark, flex: 1 },
-  loaderContainer: { paddingVertical: 30, alignItems: 'center', justifyContent: 'center' },
-  loadingText: { marginTop: 8, fontSize: 14, color: colors.gray },
+  titleSection: {
+    padding: 18,
+  },
+  title: {
+    fontSize: 22,
+    fontFamily: typography.bold,
+    color: '#0F172A',
+    marginBottom: 10,
+  },
+  titleDesktop: {
+    fontSize: 28,
+  },
+  metaPillsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  metaPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 20,
+    gap: 6,
+  },
+  metaPillText: {
+    fontSize: 13,
+    fontFamily: typography.medium,
+    color: '#334155',
+  },
+
+  tabBar: {
+    flexDirection: 'row',
+    backgroundColor: '#E2E8F0',
+    borderRadius: 14,
+    padding: 4,
+    marginBottom: 16,
+    gap: 4,
+  },
+  tabButton: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 11,
+    paddingHorizontal: 8,
+    borderRadius: 11,
+    gap: 6,
+  },
+  tabButtonActive: {
+    backgroundColor: '#FFFFFF',
+    ...cardShadow,
+  },
+  tabLabel: {
+    fontSize: 13.5,
+    fontFamily: typography.medium,
+    color: '#64748B',
+  },
+  tabLabelActive: {
+    fontFamily: typography.bold,
+    color: colors.primary,
+  },
+
+  tabContentWrapper: {
+    gap: 16,
+  },
+  editorialCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    padding: 20,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    ...cardShadow,
+  },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 12,
+    gap: 10,
+  },
+  headingAccentBar: {
+    width: 4,
+    height: 20,
+    borderRadius: 2,
+    backgroundColor: colors.primary,
+  },
+  sectionHeading: {
+    fontSize: 18,
+    fontFamily: typography.bold,
+    color: '#0F172A',
+    flex: 1,
+  },
+  paragraph: {
+    fontSize: 15,
+    lineHeight: 24,
+    color: '#334155',
+    marginBottom: 12,
+    fontFamily: typography.regular,
+  },
+
+  highlightGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+    marginVertical: 6,
+  },
+  highlightChip: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 12,
+    padding: 12,
+    gap: 8,
+    width: '100%',
+  },
+  highlightChipDesktop: {
+    width: '48.8%',
+  },
+  highlightChipText: {
+    fontSize: 14,
+    lineHeight: 20,
+    color: '#1E293B',
+    flex: 1,
+  },
+
+  statusListGroup: {
+    gap: 8,
+    marginVertical: 4,
+  },
+  includedRowCard: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    backgroundColor: '#F0FDF4',
+    borderWidth: 1,
+    borderColor: '#BBF7D0',
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    gap: 10,
+    marginBottom: 8,
+  },
+  includedItemText: {
+    fontSize: 14.5,
+    lineHeight: 21,
+    color: '#14532D',
+    flex: 1,
+    fontFamily: typography.medium,
+  },
+  excludedRowCard: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    gap: 10,
+    marginBottom: 8,
+  },
+  excludedItemText: {
+    fontSize: 14.5,
+    lineHeight: 21,
+    color: '#7F1D1D',
+    flex: 1,
+    fontFamily: typography.medium,
+  },
+
+  itineraryCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    padding: 18,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    ...cardShadow,
+  },
+  itineraryHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginBottom: 10,
+    paddingBottom: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  dayBadge: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#FFF1F2',
+    borderWidth: 1.5,
+    borderColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dayBadgeText: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: colors.primary,
+  },
+  itineraryHeading: {
+    fontSize: 16,
+    fontFamily: typography.bold,
+    color: '#0F172A',
+    flex: 1,
+  },
+  itineraryBody: {
+    paddingLeft: 4,
+  },
+  itineraryBulletGroup: {
+    gap: 8,
+    marginTop: 4,
+  },
+  bulletRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+  },
+  bulletDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: colors.primary,
+    marginTop: 8,
+  },
+  bulletText: {
+    fontSize: 14.5,
+    lineHeight: 22,
+    color: '#334155',
+    flex: 1,
+  },
+
+  blogsGrid: {
+    gap: 12,
+  },
+  blogsGridDesktop: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+  },
+  blogCard: {
+    backgroundColor: '#F8FAFC',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    overflow: 'hidden',
+    width: '100%',
+  },
+  blogCardDesktop: {
+    width: '48.8%',
+  },
+  blogImage: {
+    width: '100%',
+    height: 150,
+    backgroundColor: '#E2E8F0',
+  },
+  blogBody: {
+    padding: 14,
+  },
+  blogDateRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    marginBottom: 4,
+  },
+  blogDateText: {
+    fontSize: 12,
+    color: '#64748B',
+  },
+  blogTitle: {
+    fontSize: 16,
+    fontFamily: typography.bold,
+    color: '#0F172A',
+    marginBottom: 4,
+  },
+  blogSummary: {
+    fontSize: 13.5,
+    lineHeight: 19,
+    color: '#475569',
+    marginBottom: 10,
+  },
+  blogLinkRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  blogLinkText: {
+    fontSize: 13.5,
+    fontFamily: typography.bold,
+    color: colors.primary,
+  },
+
+  reviewsPlaceholderBox: {
+    alignItems: 'center',
+    backgroundColor: '#F8FAFC',
+    borderRadius: 12,
+    padding: 24,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  reviewsPlaceholderTitle: {
+    fontSize: 15,
+    fontFamily: typography.bold,
+    color: '#1E293B',
+    marginTop: 8,
+    marginBottom: 4,
+  },
+  reviewsPlaceholderSub: {
+    fontSize: 13.5,
+    lineHeight: 20,
+    color: '#64748B',
+    textAlign: 'center',
+    maxWidth: 420,
+  },
+
+  loaderCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    paddingVertical: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  loadingText: {
+    marginTop: 10,
+    fontSize: 14,
+    color: '#64748B',
+  },
+  emptyStateText: {
+    fontSize: 14.5,
+    lineHeight: 22,
+    color: '#64748B',
+  },
+
+  // Sticky Bottom CTA Bar
+  stickyCtaBar: {
+    backgroundColor: '#FFFFFF',
+    borderTopWidth: 1,
+    borderTopColor: '#E2E8F0',
+    paddingTop: 12,
+    paddingHorizontal: 16,
+    alignItems: 'center',
+    ...stickyBarShadow,
+  },
+  stickyCtaInner: {
+    width: '100%',
+    maxWidth: 980,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  ctaPriceCol: {
+    flex: 1,
+  },
+  ctaPriceLabel: {
+    fontSize: 10.5,
+    fontFamily: typography.bold,
+    color: '#64748B',
+    letterSpacing: 0.6,
+    marginBottom: 2,
+  },
+  ctaPriceValueRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    flexWrap: 'wrap',
+  },
+  ctaPriceValue: {
+    fontSize: 19,
+    fontFamily: typography.bold,
+    color: '#0F172A',
+  },
+  ctaDurationSub: {
+    fontSize: 13,
+    fontFamily: typography.medium,
+    color: '#64748B',
+  },
+  ctaButtonsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  callCtaButton: {
+    width: 46,
+    height: 46,
+    borderRadius: 14,
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  whatsappCtaButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#16A34A',
+    paddingHorizontal: 20,
+    height: 46,
+    borderRadius: 14,
+    gap: 8,
+  },
+  whatsappCtaText: {
+    fontSize: 15,
+    fontFamily: typography.bold,
+    color: '#FFFFFF',
+  },
 });

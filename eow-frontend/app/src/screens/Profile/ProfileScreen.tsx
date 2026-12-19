@@ -1,9 +1,18 @@
 import { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Image, Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useNavigation } from '@react-navigation/native'; // ✅ Added: Navigation hook import
+import { useNavigation } from '@react-navigation/native';
 import * as SecureStore from 'expo-secure-store'; 
-import { User, PencilSimple, SignOut } from 'phosphor-react-native';
+import {
+  User,
+  PencilSimple,
+  SignOut,
+  Info,
+  FileText,
+  CreditCard,
+  Question,
+  CaretRight,
+} from 'phosphor-react-native';
 import { colors } from '../../constants/colors';
 import { spacing, borderRadius } from '../../constants/spacing';
 
@@ -21,8 +30,42 @@ interface ProfileScreenProps {
 
 export default function ProfileScreen({ onAuthenticate }: ProfileScreenProps) {
   const insets = useSafeAreaInsets();
-  const navigation = useNavigation(); // ✅ Initialize the navigation instance
+  const navigation = useNavigation();
   const [user, setUser] = useState<UserData | null>(null);
+  const INFO_LINKS = [
+  {
+    label: 'About Us',
+    icon: Info,
+    onPress: () => navigation.navigate('AboutUs' as never),
+  },
+  {
+    label: 'Terms & Conditions',
+    icon: FileText,
+    onPress: () =>
+      navigation.navigate('Policy' as never, {
+        slug: 'terms-and-conditions',
+        fallbackTitle: 'Terms & Conditions',
+      } as never),
+  },
+  {
+    label: 'Payment Policy',
+    icon: CreditCard,
+    onPress: () =>
+      navigation.navigate('Policy' as never, {
+        slug: 'Payment-and-Cancellation-Policy',
+        fallbackTitle: 'Payment Policy',
+      } as never),
+  },
+  {
+    label: 'FAQs',
+    icon: Question,
+    onPress: () =>
+      navigation.navigate('Policy' as never, {
+        slug: 'faq',
+        fallbackTitle: 'FAQs',
+      } as never),
+  },
+];
 
   // Load the authentic user data natively with clean platform splitting
   useEffect(() => {
@@ -111,6 +154,31 @@ export default function ProfileScreen({ onAuthenticate }: ProfileScreenProps) {
             <Text style={styles.logoutText}>Sign Out</Text>
           </TouchableOpacity>
         </View>
+
+        {/* Information & Legal Links Card */}
+        <View style={styles.section}>
+          <View style={styles.infoCard}>
+            {INFO_LINKS.map((item, index) => {
+              const IconComponent = item.icon;
+              const isLast = index === INFO_LINKS.length - 1;
+              return (
+                <TouchableOpacity
+                  key={item.label}
+                  style={[styles.infoRow, !isLast && styles.infoRowBorder]}
+                  onPress={item.onPress}
+                  activeOpacity={0.7}
+                >
+                  <View style={styles.infoRowLeft}>
+                    <IconComponent size={20} color={colors.primary} weight="bold" />
+                    <Text style={styles.infoRowText}>{item.label}</Text>
+                  </View>
+                  <CaretRight size={18} color={colors.gray} weight="bold" />
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </View>
+
       </ScrollView>
     </View>
   );
@@ -189,5 +257,34 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '600',
     color: colors.error,
+  },
+  infoCard: {
+    marginTop: spacing.xl,
+    backgroundColor: colors.background,
+    borderRadius: borderRadius.md,
+    borderWidth: 1,
+    borderColor: colors.lightGray,
+    overflow: 'hidden',
+  },
+  infoRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.md,
+  },
+  infoRowBorder: {
+    borderBottomWidth: 1,
+    borderBottomColor: colors.lightGray,
+  },
+  infoRowLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  infoRowText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: colors.dark,
   },
 });

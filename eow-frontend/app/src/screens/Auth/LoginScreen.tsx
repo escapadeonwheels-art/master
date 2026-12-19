@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo } from 'react'; // ✅ Added useMemo
+import { useEffect, useState, useMemo } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, ScrollView, KeyboardAvoidingView, Platform, ActivityIndicator } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as WebBrowser from 'expo-web-browser';
@@ -10,8 +10,21 @@ import { spacing, borderRadius } from '../../constants/spacing';
 import { typography } from '../../constants/typography';
 import { GoogleLogoIcon } from 'phosphor-react-native';
 import { STRAPI_URL } from '../../mock/data';
+import { Info, FileText, CreditCard, Question, CaretRight } from 'phosphor-react-native';
+import { useNavigation } from '@react-navigation/native';
 
-WebBrowser.maybeCompleteAuthSession();
+if (Platform.OS === 'web') {
+  try {
+    // Only run if this window was opened as an OAuth popup (not embedded in Cloud Shell's iframe)
+    if (typeof window !== 'undefined' && window.opener && window.opener !== window) {
+      WebBrowser.maybeCompleteAuthSession();
+    }
+  } catch (e) {
+    console.warn('Skipped maybeCompleteAuthSession in cross-origin frame:', e);
+  }
+} else {
+  WebBrowser.maybeCompleteAuthSession();
+}
 
 interface GoogleIdTokenPayload {
   email: string;
@@ -28,7 +41,42 @@ interface LoginScreenProps {
 
 export default function LoginScreen({ onLogin, onNavigateToRegister, onNavigateToForgotPassword }: LoginScreenProps) {
   const insets = useSafeAreaInsets();
+  const navigation = useNavigation();
   const [googleLoading, setGoogleLoading] = useState(false);
+  const INFO_LINKS = [
+  {
+    label: 'About Us',
+    icon: Info,
+    onPress: () => navigation.navigate('AboutUs' as never),
+  },
+  {
+    label: 'Terms & Conditions',
+    icon: FileText,
+    onPress: () =>
+      navigation.navigate('Policy' as never, {
+        slug: 'terms-and-conditions',
+        fallbackTitle: 'Terms & Conditions',
+      } as never),
+  },
+  {
+    label: 'Payment Policy',
+    icon: CreditCard,
+    onPress: () =>
+      navigation.navigate('Policy' as never, {
+        slug: 'Payment-and-Cancellation-Policy',
+        fallbackTitle: 'Payment Policy',
+      } as never),
+  },
+  {
+    label: 'FAQs',
+    icon: Question,
+    onPress: () =>
+      navigation.navigate('Policy' as never, {
+        slug: 'faq',
+        fallbackTitle: 'FAQs',
+      } as never),
+  },
+];
 
   const discovery = {
     authorizationEndpoint: 'https://accounts.google.com/o/oauth2/v2/auth',
@@ -196,6 +244,27 @@ export default function LoginScreen({ onLogin, onNavigateToRegister, onNavigateT
               </TouchableOpacity>
             )}
           </View>
+
+          <View style={styles.infoCard}>
+            {INFO_LINKS.map((item, index) => {
+              const IconComponent = item.icon;
+              const isLast = index === INFO_LINKS.length - 1;
+              return (
+                <TouchableOpacity
+                  key={item.label}
+                  style={[styles.infoRow, !isLast && styles.infoRowBorder]}
+                  onPress={item.onPress}
+                  activeOpacity={0.7}
+                >
+                  <View style={styles.infoRowLeft}>
+                    <IconComponent size={20} color={colors.primary} weight="bold" />
+                    <Text style={styles.infoRowText}>{item.label}</Text>
+                  </View>
+                  <CaretRight size={18} color={colors.gray} weight="bold" />
+                </TouchableOpacity>
+              );
+            })}
+          </View>
         </ScrollView>
       </KeyboardAvoidingView>
     </View>
@@ -215,4 +284,33 @@ const styles = StyleSheet.create({
   googleButtonText: { ...typography.bodyMedium, color: colors.dark, fontWeight: '600' },
   loaderContainer: { alignItems: 'center', justifyContent: 'center', paddingVertical: spacing.md, gap: spacing.sm },
   loadingText: { ...typography.bodyMedium, color: colors.gray, fontWeight: '500', marginTop: spacing.xs },
+  infoCard: {
+    marginTop: spacing.xl,
+    backgroundColor: colors.background,
+    borderRadius: borderRadius.md,
+    borderWidth: 1,
+    borderColor: colors.lightGray,
+    overflow: 'hidden',
+  },
+  infoRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.md,
+  },
+  infoRowBorder: {
+    borderBottomWidth: 1,
+    borderBottomColor: colors.lightGray,
+  },
+  infoRowLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  infoRowText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: colors.dark,
+  },
 });
