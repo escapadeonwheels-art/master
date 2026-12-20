@@ -54,6 +54,13 @@ interface ContentSection {
   blocks: StrapiRichTextContentNode[];
 }
 
+interface ItineraryCardItem {
+  id: string;
+  dayBadge: string;
+  title: string;
+  blocks: StrapiRichTextContentNode[];
+}
+
 const WHATSAPP_NUMBER = '918240630431';
 const SUPPORT_PHONE = '+918240630431';
 const PRODUCTION_WEB_ORIGIN = 'https://eow-app-1005820341677.us-central1.run.app';
@@ -196,6 +203,36 @@ export default function BookingDetailsScreen({ route, navigation }: BookingDetai
     };
   }, [service.id, service.slug, service?.blogs, service?.relatedBlogs]);
 
+  // Handle back navigation safely for ExploreStack ('ExplorePlaces', 'ContactUs', 'BookingDetails', 'AboutUs', 'Policy')
+  const handleBackNavigation = () => {
+    const state = navigation?.getState?.();
+    const hasPreviousRouteInStack =
+      typeof state?.index === 'number' && state.index > 0;
+
+    if (hasPreviousRouteInStack && navigation?.canGoBack?.()) {
+      navigation.goBack();
+      return;
+    }
+
+    if (state?.routeNames?.includes('ExplorePlaces')) {
+      navigation.reset({
+        index: 0,
+        routes: [{ name: 'ExplorePlaces' }],
+      });
+      return;
+    }
+
+    const parentNav = navigation?.getParent?.();
+    if (parentNav) {
+      parentNav.navigate('Explore', { screen: 'ExplorePlaces' });
+      return;
+    }
+
+    if (navigation?.canGoBack?.()) {
+      navigation.goBack();
+    }
+  };
+
   // Share current tour link using the exact browser deep-link URL
   const handleShareTour = async () => {
     const slugPart = String(service.slug || routeSlug || '').trim();
@@ -204,7 +241,6 @@ export default function BookingDetailsScreen({ route, navigation }: BookingDetai
         ? window.location.origin
         : PRODUCTION_WEB_ORIGIN;
 
-    // On web, prefer the active browser URL if it already carries the tour slug; otherwise construct /explore/<slug>
     let shareUrl = slugPart ? `${origin}/explore/${encodeURIComponent(slugPart)}` : origin;
     if (
       Platform.OS === 'web' &&
@@ -279,10 +315,10 @@ export default function BookingDetailsScreen({ route, navigation }: BookingDetai
     }
   };
 
-  // Split Strapi H3 sections cleanly into Overview vs Itinerary
-  const { overviewSections, itinerarySections } = useMemo(() => {
+  // Split Strapi H3 sections into Overview vs Itinerary, and split Itinerary cards by bold text / Day X:
+  const { overviewSections, itineraryCards } = useMemo(() => {
     if (!Array.isArray(articleContent) || articleContent.length === 0) {
-      return { overviewSections: [], itinerarySections: [] };
+      return { overviewSections: [], itineraryCards: [] };
     }
 
     const allSections: ContentSection[] = [];
@@ -319,7 +355,7 @@ export default function BookingDetailsScreen({ route, navigation }: BookingDetai
     }
 
     const overview: ContentSection[] = [];
-    const itinerary: ContentSection[] = [];
+    const rawItinerarySections: ContentSection[] = [];
     let inItineraryBlock = false;
 
     allSections.forEach((sec) => {
@@ -333,7 +369,7 @@ export default function BookingDetailsScreen({ route, navigation }: BookingDetai
       ) {
         inItineraryBlock = true;
         if (sec.blocks.length > 0) {
-          itinerary.push(sec);
+          rawItinerarySections.push(sec);
         }
         return;
       }
@@ -357,62 +393,128 @@ export default function BookingDetailsScreen({ route, navigation }: BookingDetai
 
       const isDayHeading = /^day\s*\d+/i.test(sec.heading);
       if (isDayHeading || inItineraryBlock) {
-        itinerary.push(sec);
+        rawItinerarySections.push(sec);
       } else {
         overview.push(sec);
       }
     });
 
-    if (itinerary.length === 0) {
-      const extractedDays: ContentSection[] = [];
-      const cleanedOverview: ContentSection[] = [];
+    const parseDayHeader = (rawHeader: string, fallbackIndex: number) => {
+      const cleaned = rawHeader.replace(/\s+/g, ' ').trim();
+      const dayMatch = cleaned.match(/^(day\s*\d+)\s*[:\-–.]?\s*(.*)$/i);
+      if (dayMatch) {
+        const rawBadge = dayMatch[1].replace(/\s+/g, ' ').trim();
+        const formattedBadge = rawBadge.replace(/^day/i, 'Day') + ':';
+        const remainingTitle = dayMatch[2].trim();
+        return {
+          dayBadge: formattedBadge,
+          title: remainingTitle,
+        };
+      }
+      return {
+        dayBadge: `Day ${fallbackIndex + 1}:`,
+        title: cleaned,
+      };
+    };
 
-      overview.forEach((sec) => {
-        const dayBlocks: StrapiRichTextContentNode[] = [];
-        const nonDayBlocks: StrapiRichTextContentNode[] = [];
+    const cards: ItineraryCardItem[] = [];
 
-        sec.blocks.forEach((b) => {
-          const txt =
-            b.type === 'list'
-              ? b.children.map((li) => extractText(li.children)).join(' ')
-              : extractText(b.children);
-          if (/^day\s*\d+\s*[:\-–]/i.test(txt.trim())) {
-            dayBlocks.push(b);
-          } else {
-            nonDayBlocks.push(b);
+    const extractCardsFromSection = (sec: ContentSection) => {
+      const secHeadingLower = sec.heading.toLowerCase();
+      const isGenericItineraryHeading =
+        !sec.heading ||
+        secHeadingLower.includes('itinerary') ||
+        secHeadingLower.includes('day-wise') ||
+        secHeadingLower.includes('day wise') ||
+        secHeadingLower.includes('schedule');
+
+      let activeCard: ItineraryCardItem | null = null;
+
+      if (!isGenericItineraryHeading) {
+        const parsed = parseDayHeader(sec.heading, cards.length);
+        activeCard = {
+          id: `${sec.id}-head`,
+          dayBadge: parsed.dayBadge,
+          title: parsed.title,
+          blocks: [],
+        };
+      }
+
+      sec.blocks.forEach((node, blockIdx) => {
+        if (node.type === 'paragraph' && Array.isArray(node.children)) {
+          const nonEmptyChildren = node.children.filter(
+            (c: any) => typeof c?.text === 'string' && c.text.length > 0
+          );
+          const fullText = extractText(nonEmptyChildren).trim();
+          if (!fullText) return;
+
+          const leadingBoldChildren: any[] = [];
+          const trailingChildren: any[] = [];
+          let foundBoldPrefix = false;
+
+          for (let i = 0; i < nonEmptyChildren.length; i++) {
+            const child = nonEmptyChildren[i];
+            if (!foundBoldPrefix && !child.text.trim()) {
+              continue;
+            }
+            if (child.bold && trailingChildren.length === 0) {
+              foundBoldPrefix = true;
+              leadingBoldChildren.push(child);
+            } else {
+              trailingChildren.push(child);
+            }
           }
-        });
 
-        if (dayBlocks.length > 0) {
-          dayBlocks.forEach((db, i) => {
-            const raw = extractText((db as any).children).trim();
-            const match = raw.match(/^(day\s*\d+\s*[:\-–]?\s*[^.\n]*)(.*)$/i);
-            extractedDays.push({
-              id: `auto-day-${i}`,
-              heading: match?.[1]?.trim() || `Day ${i + 1}`,
-              blocks: match?.[2]?.trim()
+          const boldHeaderText = extractText(leadingBoldChildren).trim();
+          const trailingText = extractText(trailingChildren)
+            .replace(/^[:\-–\s]+/, '')
+            .trim();
+
+          const isBoldCardStarter =
+            boldHeaderText.length > 0 &&
+            (/^day\s*\d+/i.test(boldHeaderText) || trailingText.length === 0 || boldHeaderText.endsWith(':'));
+
+          if (isBoldCardStarter) {
+            if (activeCard) {
+              cards.push(activeCard);
+            }
+            const parsed = parseDayHeader(boldHeaderText, cards.length);
+            activeCard = {
+              id: `${sec.id}-b-${blockIdx}`,
+              dayBadge: parsed.dayBadge,
+              title: parsed.title,
+              blocks: trailingText
                 ? [
                     {
                       type: 'paragraph',
-                      children: [{ type: 'text', text: match[2].trim() }],
+                      children: [{ type: 'text', text: trailingText }],
                     },
                   ]
                 : [],
-            });
-          });
+            };
+            return;
+          }
         }
 
-        if (sec.heading || nonDayBlocks.length > 0) {
-          cleanedOverview.push({ ...sec, blocks: nonDayBlocks });
+        if (!activeCard) {
+          activeCard = {
+            id: `${sec.id}-fallback-${blockIdx}`,
+            dayBadge: `Day ${cards.length + 1}:`,
+            title: '',
+            blocks: [],
+          };
         }
+        activeCard.blocks.push(node);
       });
 
-      if (extractedDays.length > 0) {
-        return { overviewSections: cleanedOverview, itinerarySections: extractedDays };
+      if (activeCard) {
+        cards.push(activeCard);
       }
-    }
+    };
 
-    return { overviewSections: overview, itinerarySections: itinerary };
+    rawItinerarySections.forEach((sec) => extractCardsFromSection(sec));
+
+    return { overviewSections: overview, itineraryCards: cards };
   }, [articleContent]);
 
   const renderInlineText = (children: any[]) => {
@@ -610,10 +712,10 @@ export default function BookingDetailsScreen({ route, navigation }: BookingDetai
 
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
-      {/* Sticky Top Header with Share Button */}
+      {/* Sticky Top Header with Deep-Link Safe Back Button & Share Button */}
       <View style={styles.header}>
         <View style={styles.headerInner}>
-          <TouchableOpacity style={styles.iconCircleButton} onPress={() => navigation?.goBack()}>
+          <TouchableOpacity style={styles.iconCircleButton} onPress={handleBackNavigation}>
             <ArrowLeft size={20} color={colors.dark} weight="bold" />
           </TouchableOpacity>
 
@@ -732,7 +834,7 @@ export default function BookingDetailsScreen({ route, navigation }: BookingDetai
                 style={[styles.tabLabel, activeTab === 'itinerary' && styles.tabLabelActive]}
               >
                 Itinerary
-                {itinerarySections.length > 0 ? ` (${itinerarySections.length})` : ''}
+                {itineraryCards.length > 0 ? ` (${itineraryCards.length})` : ''}
               </Text>
             </TouchableOpacity>
 
@@ -746,10 +848,8 @@ export default function BookingDetailsScreen({ route, navigation }: BookingDetai
                 color={activeTab === 'stories' ? colors.primary : '#64748B'}
                 weight={activeTab === 'stories' ? 'fill' : 'bold'}
               />
-              <Text
-                style={[styles.tabLabel, activeTab === 'stories' && styles.tabLabelActive]}
-              >
-                Stories & Reviews
+              <Text style={[styles.tabLabel, activeTab === 'stories' && styles.tabLabelActive]}>
+                Stories
               </Text>
             </TouchableOpacity>
           </View>
@@ -787,23 +887,25 @@ export default function BookingDetailsScreen({ route, navigation }: BookingDetai
                 </View>
               )}
 
-              {/* TAB 2: ITINERARY */}
+              {/* TAB 2: ITINERARY (Split by bold text with "Day X:" pill badge) */}
               {activeTab === 'itinerary' && (
                 <View style={styles.tabContentWrapper}>
-                  {itinerarySections.length > 0 ? (
-                    itinerarySections.map((daySec, idx) => (
-                      <View key={daySec.id} style={styles.itineraryCard}>
+                  {itineraryCards.length > 0 ? (
+                    itineraryCards.map((dayCard) => (
+                      <View key={dayCard.id} style={styles.itineraryCard}>
                         <View style={styles.itineraryHeader}>
-                          <View style={styles.dayBadge}>
-                            <Text style={styles.dayBadgeText}>{idx + 1}</Text>
+                          <View style={styles.dayBadgePill}>
+                            <Text style={styles.dayBadgePillText}>{dayCard.dayBadge}</Text>
                           </View>
-                          <Text style={styles.itineraryHeading}>
-                            {daySec.heading || `Day ${idx + 1}`}
-                          </Text>
+                          {!!dayCard.title && (
+                            <Text style={styles.itineraryHeading}>{dayCard.title}</Text>
+                          )}
                         </View>
-                        <View style={styles.itineraryBody}>
-                          {renderItineraryBlocks(daySec.blocks)}
-                        </View>
+                        {dayCard.blocks.length > 0 && (
+                          <View style={styles.itineraryBody}>
+                            {renderItineraryBlocks(dayCard.blocks)}
+                          </View>
+                        )}
                       </View>
                     ))
                   ) : (
@@ -1260,29 +1362,31 @@ const styles = StyleSheet.create({
   itineraryHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    flexWrap: 'wrap',
+    gap: 10,
     marginBottom: 10,
     paddingBottom: 10,
     borderBottomWidth: 1,
     borderBottomColor: '#F1F5F9',
   },
-  dayBadge: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+  dayBadgePill: {
     backgroundColor: '#FFF1F2',
     borderWidth: 1.5,
     borderColor: colors.primary,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  dayBadgeText: {
-    fontSize: 18,
+  dayBadgePillText: {
+    fontSize: 14,
     fontWeight: '800',
     color: colors.primary,
+    letterSpacing: 0.3,
   },
   itineraryHeading: {
-    fontSize: 16,
+    fontSize: 16.5,
     fontFamily: typography.bold,
     color: '#0F172A',
     flex: 1,

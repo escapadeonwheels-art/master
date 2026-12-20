@@ -4,7 +4,7 @@ import React, { useState, useEffect } from 'react';
 import * as SplashScreenNative from 'expo-splash-screen';
 import { NavigationContainer } from '@react-navigation/native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { View, StyleSheet } from 'react-native';
+import { View, StyleSheet, Platform } from 'react-native';
 
 import RootNavigator from './src/navigation';
 import SplashScreen from './src/screens/Auth/SplashScreen';
@@ -15,12 +15,17 @@ SplashScreenNative.preventAutoHideAsync().catch(() => {});
 const prefix = Linking.createURL('/');
 const webDomain = process.env.EXPO_PUBLIC_WEB_DOMAIN || 'https://yourdomain.com';
 const customScheme = `${process.env.EXPO_PUBLIC_DEEP_LINK_SCHEME || 'eow'}://`;
+const currentWebOrigin =
+  Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.origin
+    ? window.location.origin
+    : '';
 
 const linking = {
-  prefixes: [prefix, webDomain, customScheme],
+  prefixes: [prefix, webDomain, customScheme, currentWebOrigin].filter(Boolean),
   config: {
     screens: {
       Explore: {
+        initialRouteName: 'ExplorePlaces',
         screens: {
           ExplorePlaces: 'explore',
           BookingDetails: {
@@ -30,13 +35,30 @@ const linking = {
             },
             stringify: {
               slug: (slug: string) => slug,
-              service: () => null
-            }
-          }, 
+              service: () => null,
+            },
+          },
+        },
+      },
+      Blogs: {
+        initialRouteName: 'BlogsList',
+        screens: {
+          BlogsList: 'blogs',
+          BlogDetails: {
+            path: 'blogs/:slug',
+            parse: {
+              slug: (slug: string) => slug,
+            },
+            stringify: {
+              slug: (slug: string) => slug,
+              blog: () => null,
+            },
+          },
         },
       },
       'Contact Us': {
-        screens: { ContactUsMain: 'contact' }
+        initialRouteName: 'ContactUsMain',
+        screens: { ContactUsMain: 'contact' },
       },
       Profile: 'profile',
     },
@@ -63,8 +85,6 @@ export default function App() {
         }
       } catch (error) {
         console.error("🚨 Critical Error: Strapi backend is unreachable or down:", error);
-        // Fallback: Still set true to prevent blocking user indefinitely if offline modes exist, 
-        // or customize error handling states here depending on requirements.
         setDataLoaded(true); 
       } finally {
         await SplashScreenNative.hideAsync();
@@ -79,7 +99,6 @@ export default function App() {
         <NavigationContainer 
           linking={linking}
           onStateChange={(state) => {
-            // 📡 ROUTE TREE TELEMETRY ACTION WATCHER
             const route = state?.routes[state.index];
           }}
         >

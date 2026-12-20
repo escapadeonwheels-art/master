@@ -1,8 +1,8 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { Platform } from 'react-native';
-import { useNavigation } from '@react-navigation/native'; // ✅ Added: Required to trigger tab switches programmatically
+import { useNavigation } from '@react-navigation/native';
 import * as SecureStore from 'expo-secure-store'; 
 import { MagnifyingGlass, User, Envelope, Newspaper } from 'phosphor-react-native';
 import SplashScreen from '../screens/Auth/SplashScreen';
@@ -26,7 +26,7 @@ const Stack = createNativeStackNavigator();
 
 function ExploreStack() {
   return (
-    <Stack.Navigator>
+    <Stack.Navigator initialRouteName="ExplorePlaces">
       <Stack.Screen name="ExplorePlaces" component={ExploreScreen} options={{ title: 'Explore', headerShown: false }} />
       <Stack.Screen name="ContactUs" component={ContactUsScreen} options={{ headerShown: false }} />
       <Stack.Screen name="BookingDetails" component={BookingDetailsScreen} options={{ title: 'Tour Details', headerShown: false }} />
@@ -38,7 +38,7 @@ function ExploreStack() {
 
 function BlogsStack() {
   return (
-    <Stack.Navigator>
+    <Stack.Navigator initialRouteName="BlogsList">
       <Stack.Screen name="BlogsList" component={BlogListScreen} options={{ title: 'Blogs', headerShown: false }} />
       <Stack.Screen name="BlogDetails" component={BlogDetailsScreen} options={{ title: 'Blog Details', headerShown: false }} />
       <Stack.Screen name="BookingDetails" component={BookingDetailsScreen} options={{ title: 'Tour Details', headerShown: false }} />
@@ -56,7 +56,7 @@ function ContactUsStack() {
 
 function ProfileStack({ onSignOut }: { onSignOut: () => void }) {
   return (
-    <Stack.Navigator screenOptions={{ headerShown: false }}>
+    <Stack.Navigator initialRouteName="ProfileMain" screenOptions={{ headerShown: false }}>
       <Stack.Screen name="ProfileMain">
         {() => <ProfileScreen onAuthenticate={onSignOut} />}
       </Stack.Screen>
@@ -69,7 +69,7 @@ function ProfileStack({ onSignOut }: { onSignOut: () => void }) {
 // Nested Stack containing login, registration and password recovery panels
 function LoginTabStack({ onAuthenticate }: { onAuthenticate: () => void }) {
   return (
-    <Stack.Navigator screenOptions={{ headerShown: false }}>
+    <Stack.Navigator initialRouteName="LoginMain" screenOptions={{ headerShown: false }}>
       <Stack.Screen name="LoginMain">
         {({ navigation }) => (
           <LoginScreen
@@ -109,14 +109,16 @@ interface MainTabsProps {
 }
 
 function MainTabs({ onAuthenticate, isAuthenticated }: MainTabsProps) {
-  const navigation = useNavigation(); // ✅ Initialize the root navigation listener instance
+  const navigation = useNavigation();
+  const prevAuthRef = useRef<boolean>(isAuthenticated);
 
-  // ✅ THE REDIRECTION FIX: Listens to authentication updates and forces a clean root tab view transition
+  // Only redirect to Explore when the user actively transitions from logged-out -> logged-in,
+  // preserving incoming deep links (like /blogs/:slug) when restoring a session on page load.
   useEffect(() => {
-    if (isAuthenticated) {
-      // Safely move the client active view back to the Explore listing feed at the parent level
+    if (!prevAuthRef.current && isAuthenticated) {
       navigation.navigate('Explore' as never);
     }
+    prevAuthRef.current = isAuthenticated;
   }, [isAuthenticated, navigation]);
 
   return (
@@ -132,6 +134,28 @@ function MainTabs({ onAuthenticate, isAuthenticated }: MainTabsProps) {
       <Tab.Screen
         name="Explore"
         component={ExploreStack}
+        listeners={({ navigation: tabNav, route }) => ({
+          tabPress: (e) => {
+            if (typeof e?.preventDefault === 'function') {
+              e.preventDefault();
+            }
+            const nestedState = (route as any)?.state;
+            const currentNestedRoute =
+              nestedState?.routes?.[nestedState.index ?? 0]?.name;
+            const isOnSlugDetail =
+              currentNestedRoute && currentNestedRoute !== 'ExplorePlaces';
+            const isColdDeepLink =
+              nestedState &&
+              nestedState.routes?.length === 1 &&
+              currentNestedRoute === 'BookingDetails';
+
+            if (isOnSlugDetail || isColdDeepLink) {
+              tabNav.navigate('Explore', {
+                screen: 'ExplorePlaces',
+              });
+            }
+          },
+        })}
         options={{
           tabBarIcon: ({ color, size }) => <MagnifyingGlass size={size} color={color} />,
         }}
@@ -145,10 +169,25 @@ function MainTabs({ onAuthenticate, isAuthenticated }: MainTabsProps) {
         }}
       />
 
-      {/* ✅ Uses BlogsStack + provides tabBarIcon for CustomTabBar */}
       <Tab.Screen
         name="Blogs"
         component={BlogsStack}
+        listeners={({ navigation: tabNav, route }) => ({
+          tabPress: (e) => {
+            if (typeof e?.preventDefault === 'function') {
+              e.preventDefault();
+            }
+            const nestedState = (route as any)?.state;
+            const currentNestedRoute =
+              nestedState?.routes?.[nestedState.index ?? 0]?.name;
+
+            if (currentNestedRoute && currentNestedRoute !== 'BlogsList') {
+              tabNav.navigate('Blogs', {
+                screen: 'BlogsList',
+              });
+            }
+          },
+        })}
         options={{
           tabBarLabel: 'Blogs',
           tabBarIcon: ({ color, size }) => <Newspaper size={size} color={color} />,
@@ -159,6 +198,22 @@ function MainTabs({ onAuthenticate, isAuthenticated }: MainTabsProps) {
       {isAuthenticated ? (
         <Tab.Screen
           name="Profile"
+          listeners={({ navigation: tabNav, route }) => ({
+            tabPress: (e) => {
+              if (typeof e?.preventDefault === 'function') {
+                e.preventDefault();
+              }
+              const nestedState = (route as any)?.state;
+              const currentNestedRoute =
+                nestedState?.routes?.[nestedState.index ?? 0]?.name;
+
+              if (currentNestedRoute && currentNestedRoute !== 'ProfileMain') {
+                tabNav.navigate('Profile', {
+                  screen: 'ProfileMain',
+                });
+              }
+            },
+          })}
           options={{
             tabBarIcon: ({ color, size }) => <User size={size} color={color} />,
           }}
@@ -168,6 +223,22 @@ function MainTabs({ onAuthenticate, isAuthenticated }: MainTabsProps) {
       ) : (
         <Tab.Screen
           name="Profile"
+          listeners={({ navigation: tabNav, route }) => ({
+            tabPress: (e) => {
+              if (typeof e?.preventDefault === 'function') {
+                e.preventDefault();
+              }
+              const nestedState = (route as any)?.state;
+              const currentNestedRoute =
+                nestedState?.routes?.[nestedState.index ?? 0]?.name;
+
+              if (currentNestedRoute && currentNestedRoute !== 'LoginMain') {
+                tabNav.navigate('Profile', {
+                  screen: 'LoginMain',
+                });
+              }
+            },
+          })}
           options={{
             tabBarLabel: 'Login',
             tabBarIcon: ({ color, size }) => <User size={size} color={color} />,
