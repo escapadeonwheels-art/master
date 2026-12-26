@@ -12,7 +12,7 @@ import {
   TextInput,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import {
   CalendarBlank,
   ArrowRight,
@@ -21,6 +21,7 @@ import {
   Compass,
   MagnifyingGlass,
   XCircle,
+  Heart,
 } from 'phosphor-react-native';
 
 import AppHeader from '../../components/headers/AppHeader';
@@ -28,7 +29,15 @@ import FadeInView from '../../components/animations/FadeInView';
 import { colors } from '../../constants/colors';
 import { spacing } from '../../constants/spacing';
 import { typography } from '../../constants/typography';
-import { BlogPost, fetchBlogs } from '../../mock/data';
+import {
+  BlogPost,
+  fetchBlogs,
+  fetchUserFavorites,
+  addFavorite,
+  removeFavorite,
+  getAuthToken,
+  promptLoginForFavorites,
+} from '../../mock/data';
 
 // Helper to recursively extract all plain text from Strapi rich-text content nodes
 const extractPlainTextFromBlocks = (nodes: any): string => {
@@ -59,6 +68,7 @@ export default function BlogListScreen() {
   const [blogs, setBlogs] = useState<BlogPost[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
+  const [favoriteMap, setFavoriteMap] = useState<Record<string, string>>({});
 
   const isLargeScreen = width >= 768;
   const numColumns = isLargeScreen ? (width >= 1120 ? 3 : 2) : 1;
@@ -75,6 +85,83 @@ export default function BlogListScreen() {
       active = false;
     };
   }, []);
+
+  // Refresh user's bookmarked blogs whenever the screen gains focus
+  useFocusEffect(
+    useCallback(() => {
+      let isMounted = true;
+      const loadFavorites = async () => {
+        try {
+          const favs = await fetchUserFavorites();
+          if (!isMounted) return;
+          const map: Record<string, string> = {};
+          favs.forEach((f) => {
+            if (f.blogId) {
+              map[f.blogId] = f.id;
+            }
+          });
+          setFavoriteMap(map);
+        } catch (err) {
+          console.error('Failed loading blog favorites:', err);
+        }
+      };
+      loadFavorites();
+      return () => {
+        isMounted = false;
+      };
+    }, [])
+  );
+
+  const handleToggleFavorite = useCallback(
+    async (blog: BlogPost) => {
+      if (!blog?.id) return;
+
+      const token = await getAuthToken();
+      if (!token) {
+        promptLoginForFavorites(() => {
+          const parentNav = navigation?.getParent?.();
+          if (parentNav) {
+            parentNav.navigate('Profile');
+          } else {
+            navigation?.navigate('Profile');
+          }
+        });
+        return;
+      }
+
+      const existingFavId = favoriteMap[blog.id];
+      if (existingFavId === 'pending') return;
+
+      if (existingFavId) {
+        // Optimistically remove from favorites
+        setFavoriteMap((prev) => {
+          const updated = { ...prev };
+          delete updated[blog.id];
+          return updated;
+        });
+
+        const ok = await removeFavorite(existingFavId);
+        if (!ok) {
+          setFavoriteMap((prev) => ({ ...prev, [blog.id]: existingFavId }));
+        }
+      } else {
+        // Optimistically add to favorites
+        setFavoriteMap((prev) => ({ ...prev, [blog.id]: 'pending' }));
+
+        const created = await addFavorite({ blogId: blog.id });
+        if (created) {
+          setFavoriteMap((prev) => ({ ...prev, [blog.id]: created.id }));
+        } else {
+          setFavoriteMap((prev) => {
+            const updated = { ...prev };
+            delete updated[blog.id];
+            return updated;
+          });
+        }
+      }
+    },
+    [favoriteMap, navigation]
+  );
 
   // Pre-build searchable full-text index (title + summary + tags + full rich-text body)
   const searchableBlogs = useMemo(() => {
@@ -126,6 +213,7 @@ export default function BlogListScreen() {
           })
         : '';
       const readTime = getEstimatedReadTime(item);
+      const isFavorited = Boolean(favoriteMap[item.id]);
 
       return (
         <View style={isLargeScreen ? styles.gridCardWrapper : styles.singleCardWrapper}>
@@ -146,6 +234,22 @@ export default function BlogListScreen() {
                   <BookOpenText size={12} color={colors.primary} weight="bold" />
                   <Text style={styles.floatingStoryBadgeText}>TRAVEL STORY</Text>
                 </View>
+
+                <TouchableOpacity
+                  style={styles.favoriteButton}
+                  activeOpacity={0.8}
+                  onPress={(e) => {
+                    e.stopPropagation?.();
+                    handleToggleFavorite(item);
+                  }}
+                  accessibilityLabel={isFavorited ? 'Remove story from favorites' : 'Save story to favorites'}
+                >
+                  <Heart
+                    size={19}
+                    color={isFavorited ? '#EF4444' : '#1E293B'}
+                    weight={isFavorited ? 'fill' : 'bold'}
+                  />
+                </TouchableOpacity>
               </View>
             ) : (
               <View style={styles.fallbackTopStrip}>
@@ -153,6 +257,22 @@ export default function BlogListScreen() {
                   <BookOpenText size={12} color={colors.primary} weight="bold" />
                   <Text style={styles.floatingStoryBadgeText}>TRAVEL STORY</Text>
                 </View>
+
+                <TouchableOpacity
+                  style={styles.inlineFavoriteButton}
+                  activeOpacity={0.8}
+                  onPress={(e) => {
+                    e.stopPropagation?.();
+                    handleToggleFavorite(item);
+                  }}
+                  accessibilityLabel={isFavorited ? 'Remove story from favorites' : 'Save story to favorites'}
+                >
+                  <Heart
+                    size={18}
+                    color={isFavorited ? '#EF4444' : '#1E293B'}
+                    weight={isFavorited ? 'fill' : 'bold'}
+                  />
+                </TouchableOpacity>
               </View>
             )}
 
@@ -191,7 +311,7 @@ export default function BlogListScreen() {
         </View>
       );
     },
-    [isLargeScreen, navigation]
+    [isLargeScreen, navigation, favoriteMap, handleToggleFavorite]
   );
 
   const heroHeaderElement = (
@@ -459,9 +579,28 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     gap: 5,
   },
+  favoriteButton: {
+    position: 'absolute',
+    top: 12,
+    right: 12,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(255, 255, 255, 0.94)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.15,
+    shadowRadius: 3,
+    elevation: 3,
+  },
   fallbackTopStrip: {
     paddingHorizontal: 16,
     paddingTop: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
   },
   inlineStoryBadge: {
     flexDirection: 'row',
@@ -472,6 +611,14 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
     borderRadius: 20,
     gap: 5,
+  },
+  inlineFavoriteButton: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   floatingStoryBadgeText: {
     fontSize: 10.5,

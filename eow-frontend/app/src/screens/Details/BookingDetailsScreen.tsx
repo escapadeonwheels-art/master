@@ -29,6 +29,7 @@ import {
   ShareNetwork,
   WhatsappLogo,
   PhoneCall,
+  Heart,
 } from 'phosphor-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { colors } from '../../constants/colors';
@@ -39,6 +40,11 @@ import {
   fetchArticles,
   fetchBlogs,
   BlogPost,
+  fetchUserFavorites,
+  addFavorite,
+  removeFavorite,
+  getAuthToken,
+  promptLoginForFavorites,
 } from '../../mock/data';
 
 interface BookingDetailsScreenProps {
@@ -80,6 +86,9 @@ export default function BookingDetailsScreen({ route, navigation }: BookingDetai
   const [isContentLoading, setIsContentLoading] = useState<boolean>(true);
   const [linkedBlogs, setLinkedBlogs] = useState<BlogPost[]>([]);
   const [isBlogsLoading, setIsBlogsLoading] = useState<boolean>(false);
+
+  const [favoriteId, setFavoriteId] = useState<string | null>(null);
+  const [isTogglingFavorite, setIsTogglingFavorite] = useState<boolean>(false);
 
   const routeService = route?.params?.service;
   const routeSlug = route?.params?.slug;
@@ -127,6 +136,26 @@ export default function BookingDetailsScreen({ route, navigation }: BookingDetai
     }
     resolveArticleFromSlug();
   }, [routeSlug, routeService]);
+
+  // Check whether this tour is already bookmarked by the logged-in user
+  useEffect(() => {
+    let active = true;
+    async function checkIfFavorited() {
+      if (!service.id) return;
+      try {
+        const favs = await fetchUserFavorites();
+        if (!active) return;
+        const match = favs.find((f) => f.articleId === String(service.id));
+        setFavoriteId(match ? match.id : null);
+      } catch (err) {
+        console.error('Failed checking favorite status:', err);
+      }
+    }
+    checkIfFavorited();
+    return () => {
+      active = false;
+    };
+  }, [service.id]);
 
   // Lazy load full Strapi rich-text body for this tour
   useEffect(() => {
@@ -232,6 +261,48 @@ export default function BookingDetailsScreen({ route, navigation }: BookingDetai
       navigation.goBack();
     }
   };
+
+  // Toggle favorite status with guest login prompt and optimistic update
+    const handleToggleFavorite = async () => {
+    if (!service.id || isTogglingFavorite) return;
+
+    const token = await getAuthToken();
+    if (!token) {
+      const navigateToLogin = () => {
+        const parentNav = navigation?.getParent?.();
+        if (parentNav) {
+          parentNav.navigate('Profile', { screen: 'LoginMain' });
+        } else {
+          navigation?.navigate('Profile', { screen: 'LoginMain' });
+        }
+      };
+
+      // Option A: Navigate immediately to LoginMain
+      navigateToLogin();
+
+      // Option B (if you want the popup first, comment out navigateToLogin() above and uncomment below):
+      // promptLoginForFavorites(navigateToLogin);
+      return;
+    }
+
+    setIsTogglingFavorite(true);
+    const prevFavId = favoriteId;
+
+    if (prevFavId && prevFavId !== 'pending') {
+      setFavoriteId(null);
+      const ok = await removeFavorite(prevFavId);
+      if (!ok) {
+        setFavoriteId(prevFavId);
+      }
+    } else {
+      setFavoriteId('pending');
+      const created = await addFavorite({ articleId: String(service.id) });
+      setFavoriteId(created ? created.id : null);
+    }
+
+    setIsTogglingFavorite(false);
+  };
+
 
   // Share current tour link using the exact browser deep-link URL
   const handleShareTour = async () => {
@@ -710,9 +781,11 @@ export default function BookingDetailsScreen({ route, navigation }: BookingDetai
     navigation?.navigate('BlogDetails', params);
   };
 
+  const isFavorited = Boolean(favoriteId);
+
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
-      {/* Sticky Top Header with Deep-Link Safe Back Button & Share Button */}
+      {/* Sticky Top Header with Deep-Link Safe Back Button, Favorite Button & Share Button */}
       <View style={styles.header}>
         <View style={styles.headerInner}>
           <TouchableOpacity style={styles.iconCircleButton} onPress={handleBackNavigation}>
@@ -723,13 +796,27 @@ export default function BookingDetailsScreen({ route, navigation }: BookingDetai
             Tour Details
           </Text>
 
-          <TouchableOpacity
-            style={styles.iconCircleButton}
-            onPress={handleShareTour}
-            accessibilityLabel="Share Tour"
-          >
-            <ShareNetwork size={20} color={colors.dark} weight="bold" />
-          </TouchableOpacity>
+          <View style={styles.headerRightActions}>
+            <TouchableOpacity
+              style={styles.iconCircleButton}
+              onPress={handleToggleFavorite}
+              accessibilityLabel={isFavorited ? 'Remove from Favorites' : 'Add to Favorites'}
+            >
+              <Heart
+                size={20}
+                color={isFavorited ? '#EF4444' : colors.dark}
+                weight={isFavorited ? 'fill' : 'bold'}
+              />
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.iconCircleButton}
+              onPress={handleShareTour}
+              accessibilityLabel="Share Tour"
+            >
+              <ShareNetwork size={20} color={colors.dark} weight="bold" />
+            </TouchableOpacity>
+          </View>
         </View>
       </View>
 
@@ -1084,6 +1171,11 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 16,
     height: 56,
+  },
+  headerRightActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   iconCircleButton: {
     width: 38,

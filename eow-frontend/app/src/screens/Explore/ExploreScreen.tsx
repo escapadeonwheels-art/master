@@ -27,7 +27,15 @@ import { colors } from '../../constants/colors';
 import { spacing } from '../../constants/spacing';
 import { typography } from '../../constants/typography';
 
-import { Service, fetchArticles } from '../../mock/data';
+import {
+  Service,
+  fetchArticles,
+  fetchUserFavorites,
+  addFavorite,
+  removeFavorite,
+  getAuthToken,
+  promptLoginForFavorites,
+} from '../../mock/data';
 
 interface CachedUser {
   firstName?: string;
@@ -189,6 +197,7 @@ export default function ExploreScreen() {
   const [services, setServices] = useState<Service[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [userData, setUserData] = useState<CachedUser | null>(null);
+  const [favoriteMap, setFavoriteMap] = useState<Record<string, string>>({});
 
   const [page, setPage] = useState(1);
   const [hasMorePages, setHasMorePages] = useState(true);
@@ -237,7 +246,20 @@ export default function ExploreScreen() {
           let rawCache = Platform.OS === 'web'
             ? window.localStorage.getItem('userData')
             : await SecureStore.getItemAsync('userData');
-          if (isMounted && rawCache) setUserData(JSON.parse(rawCache));
+          if (isMounted) {
+            setUserData(rawCache ? JSON.parse(rawCache) : null);
+          }
+
+          const favs = await fetchUserFavorites();
+          if (isMounted) {
+            const map: Record<string, string> = {};
+            favs.forEach((f) => {
+              if (f.articleId) {
+                map[f.articleId] = f.id;
+              }
+            });
+            setFavoriteMap(map);
+          }
         } catch (e) {
           console.error('Failed parsing profile storage indicators within feed:', e);
         }
@@ -300,10 +322,63 @@ export default function ExploreScreen() {
     loadData(page + 1, searchQuery, true);
   }, [page, hasMorePages, isMoreLoading, searchQuery, loadData]);
 
+    const handleToggleFavorite = useCallback(async (service: Service) => {
+    const token = await getAuthToken();
+    if (!token) {
+      const navigateToLogin = () => {
+        const parentNav = (navigation as any)?.getParent?.();
+        if (parentNav) {
+          parentNav.navigate('Profile', { screen: 'LoginMain' });
+        } else {
+          (navigation as any).navigate('Profile', { screen: 'LoginMain' });
+        }
+      };
+
+      // Option A: Navigate immediately to LoginMain
+      navigateToLogin();
+
+      // Option B (if you want the popup first, comment out navigateToLogin() above and uncomment below):
+      // promptLoginForFavorites(navigateToLogin);
+      return;
+    }
+
+    const existingFavId = favoriteMap[service.id];
+    if (existingFavId === 'pending') return;
+
+    if (existingFavId) {
+      setFavoriteMap((prev) => {
+        const updated = { ...prev };
+        delete updated[service.id];
+        return updated;
+      });
+
+      const ok = await removeFavorite(existingFavId);
+      if (!ok) {
+        setFavoriteMap((prev) => ({ ...prev, [service.id]: existingFavId }));
+      }
+    } else {
+      setFavoriteMap((prev) => ({ ...prev, [service.id]: 'pending' }));
+
+      const created = await addFavorite({ articleId: service.id });
+      if (created) {
+        setFavoriteMap((prev) => ({ ...prev, [service.id]: created.id }));
+      } else {
+        setFavoriteMap((prev) => {
+          const updated = { ...prev };
+          delete updated[service.id];
+          return updated;
+        });
+      }
+    }
+  }, [favoriteMap, navigation]);
+
+
   const renderItem = useCallback(({ item }: { item: Service }) => (
     <View style={isLargeScreen ? styles.gridCardWrapper : styles.singleCardWrapper}>
       <ServiceCard 
-        service={item} 
+        service={item}
+        isFavorite={Boolean(favoriteMap[item.id])}
+        onToggleFavorite={handleToggleFavorite}
         onPress={() => {
 
           console.log(`[CHECKPOINT 2 - EXPLORE LAYER] 
@@ -317,7 +392,7 @@ export default function ExploreScreen() {
         }} 
       />
     </View>
-  ), [navigation, isLargeScreen]);
+  ), [navigation, isLargeScreen, favoriteMap, handleToggleFavorite]);
   
   const getBubbleLeftPosition = () => {
     const minVal = 1;

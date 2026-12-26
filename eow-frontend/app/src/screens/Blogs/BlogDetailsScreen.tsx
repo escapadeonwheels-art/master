@@ -25,11 +25,20 @@ import {
   ShareNetwork,
   WhatsappLogo,
   PhoneCall,
+  Heart,
 } from 'phosphor-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { colors } from '../../constants/colors';
 import { typography } from '../../constants/typography';
-import { BlogPost, fetchBlogBySlug } from '../../mock/data';
+import {
+  BlogPost,
+  fetchBlogBySlug,
+  fetchUserFavorites,
+  addFavorite,
+  removeFavorite,
+  getAuthToken,
+  promptLoginForFavorites,
+} from '../../mock/data';
 
 type ActiveTab = 'story' | 'tours';
 
@@ -63,6 +72,9 @@ export default function BlogDetailsScreen({ route, navigation }: any) {
   const [blog, setBlog] = useState<BlogPost | null>(routeBlog || null);
   const [isLoading, setIsLoading] = useState(!routeBlog);
 
+  const [favoriteId, setFavoriteId] = useState<string | null>(null);
+  const [isTogglingFavorite, setIsTogglingFavorite] = useState<boolean>(false);
+
   // Strip serialized `blog` object from navigation params so web URLs never show `?blog=%5Bobject%20Object%5D`
   useEffect(() => {
     if (route?.params?.blog !== undefined && navigation?.setParams) {
@@ -85,6 +97,61 @@ export default function BlogDetailsScreen({ route, navigation }: any) {
       active = false;
     };
   }, [routeBlog, routeSlug]);
+
+  // Check whether this blog is already bookmarked by the logged-in user
+  useEffect(() => {
+    let active = true;
+    async function checkIfFavorited() {
+      if (!blog?.id) return;
+      try {
+        const favs = await fetchUserFavorites();
+        if (!active) return;
+        const match = favs.find((f) => f.blogId === String(blog.id));
+        setFavoriteId(match ? match.id : null);
+      } catch (err) {
+        console.error('Failed checking blog favorite status:', err);
+      }
+    }
+    checkIfFavorited();
+    return () => {
+      active = false;
+    };
+  }, [blog?.id]);
+
+  // Toggle favorite status with guest login prompt and optimistic update
+  const handleToggleFavorite = async () => {
+    if (!blog?.id || isTogglingFavorite) return;
+
+    const token = await getAuthToken();
+    if (!token) {
+      promptLoginForFavorites(() => {
+        const parentNav = navigation?.getParent?.();
+        if (parentNav) {
+          parentNav.navigate('Profile');
+        } else {
+          navigation?.navigate('Profile');
+        }
+      });
+      return;
+    }
+
+    setIsTogglingFavorite(true);
+    const prevFavId = favoriteId;
+
+    if (prevFavId && prevFavId !== 'pending') {
+      setFavoriteId(null); // Optimistic remove
+      const ok = await removeFavorite(prevFavId);
+      if (!ok) {
+        setFavoriteId(prevFavId);
+      }
+    } else {
+      setFavoriteId('pending'); // Optimistic add
+      const created = await addFavorite({ blogId: String(blog.id) });
+      setFavoriteId(created ? created.id : null);
+    }
+
+    setIsTogglingFavorite(false);
+  };
 
   const estimatedReadTime = useMemo(() => {
     if (!blog?.content || !Array.isArray(blog.content)) return '3 min read';
@@ -369,6 +436,7 @@ export default function BlogDetailsScreen({ route, navigation }: any) {
     navigation.navigate('BookingDetails', params);
   };
 
+  const isFavorited = Boolean(favoriteId);
   const relatedTours = blog?.relatedArticles || [];
   let numberedSectionCounter = 0;
 
@@ -384,13 +452,27 @@ export default function BlogDetailsScreen({ route, navigation }: any) {
             Travel Blog
           </Text>
 
-          <TouchableOpacity
-            style={styles.iconCircleButton}
-            onPress={handleShareBlog}
-            accessibilityLabel="Share Travel Story"
-          >
-            <ShareNetwork size={20} color={colors.dark} weight="bold" />
-          </TouchableOpacity>
+          <View style={styles.headerRightActions}>
+            <TouchableOpacity
+              style={styles.iconCircleButton}
+              onPress={handleToggleFavorite}
+              accessibilityLabel={isFavorited ? 'Remove from Favorites' : 'Add to Favorites'}
+            >
+              <Heart
+                size={20}
+                color={isFavorited ? '#EF4444' : colors.dark}
+                weight={isFavorited ? 'fill' : 'bold'}
+              />
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.iconCircleButton}
+              onPress={handleShareBlog}
+              accessibilityLabel="Share Travel Story"
+            >
+              <ShareNetwork size={20} color={colors.dark} weight="bold" />
+            </TouchableOpacity>
+          </View>
         </View>
       </View>
 
@@ -733,6 +815,11 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 16,
     height: 56,
+  },
+  headerRightActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   iconCircleButton: {
     width: 38,

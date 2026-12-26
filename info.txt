@@ -9,7 +9,7 @@ Installation:
 ---------------------------------------------------------------
 Starting:
 1. Expo:
-    cd ~/eow-dev/eow-frontend/eow && npm start
+    cd ~/eow-dev/eow-frontend/app && npm start
 2. Strapi:
     cd ~/eow-dev/eow-backend/server && npm run develop
 3. Ngrok:

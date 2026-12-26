@@ -1,5 +1,5 @@
 import { View, Text, Image, TouchableOpacity, StyleSheet } from 'react-native';
-import { StarIcon, MapPinIcon } from 'phosphor-react-native';
+import { StarIcon, MapPinIcon, Heart } from 'phosphor-react-native';
 import Card from '../ui/Card';
 import Badge from '../ui/Badge';
 import { colors } from '../../constants/colors';
@@ -9,15 +9,41 @@ import { Service } from '../../mock/data';
 interface ServiceCardProps {
   service: Service;
   onPress?: () => void;
+  isFavorite?: boolean;
+  onToggleFavorite?: (service: Service) => void;
 }
 
-export default function ServiceCard({ service, onPress }: ServiceCardProps) {
+export default function ServiceCard({
+  service,
+  onPress,
+  isFavorite = false,
+  onToggleFavorite,
+}: ServiceCardProps) {
   return (
     <TouchableOpacity onPress={onPress} activeOpacity={0.95}>
       <Card style={styles.card}>
         {/* 1. Wrapped the image section to provide an absolute positioning coordinate context anchor */}
         <View style={styles.imageContainer}>
           <Image source={{ uri: service.image }} style={styles.image} />
+
+          {/* Top-Left Heart Bookmark Button */}
+          {onToggleFavorite && (
+            <TouchableOpacity
+              style={styles.favoriteButton}
+              activeOpacity={0.8}
+              onPress={(e) => {
+                e.stopPropagation?.();
+                onToggleFavorite(service);
+              }}
+              accessibilityLabel={isFavorite ? 'Remove from favorites' : 'Add to favorites'}
+            >
+              <Heart
+                size={20}
+                color={isFavorite ? '#EF4444' : '#1E293B'}
+                weight={isFavorite ? 'fill' : 'bold'}
+              />
+            </TouchableOpacity>
+          )}
           
           {/* 2. Added the absolute yellow sticker overlay layout component on top right of the image asset */}
           <View style={styles.yellowSticker}>
@@ -71,6 +97,22 @@ const styles = StyleSheet.create({
     width: '100%',
     height: 200,
     backgroundColor: colors.lightGray,
+  },
+  favoriteButton: {
+    position: 'absolute',
+    top: spacing.sm,
+    left: spacing.sm,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(255, 255, 255, 0.92)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.15,
+    shadowRadius: 3,
+    elevation: 3,
   },
   // 5. Stylized the sticker pill container according to color, padding, and roundness rules shown in sample mockup images
   yellowSticker: {

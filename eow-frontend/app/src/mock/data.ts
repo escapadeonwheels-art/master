@@ -1,4 +1,7 @@
 import Constants from 'expo-constants';
+import { Platform, Alert } from 'react-native';
+import * as SecureStore from 'expo-secure-store';
+
 export const STRAPI_URL = process.env.EXPO_PUBLIC_STRAPI_URL || Constants.expoConfig?.extra?.strapiUrl;
 export const PAGINATION_LIMIT = Number(process.env.EXPO_PUBLIC_PAGINATION_LIMIT || Constants.expoConfig?.extra?.paginationLimit || 10); 
 
@@ -485,5 +488,163 @@ export const fetchPolicyBySlug = async (slug: string): Promise<PolicyPageData | 
   } catch (error) {
     console.error(`Failed loading policy (${cleanSlug}):`, error);
     return null;
+  }
+};
+
+// --- FAVORITES DATA LAYER ---
+
+export interface FavoriteRecord {
+  id: string; // favorite.documentId
+  articleId?: string; // article.documentId
+  blogId?: string; // blog.documentId
+}
+
+/**
+ * Reads the logged-in user's JWT from SecureStore (native) or localStorage (web)
+ */
+export const getAuthToken = async (): Promise<string | null> => {
+  try {
+    const readKey = async (key: string) =>
+      Platform.OS === 'web'
+        ? window.localStorage.getItem(key)
+        : await SecureStore.getItemAsync(key);
+
+    const directToken = (await readKey('jwt')) || (await readKey('userToken')) || (await readKey('token'));
+    if (directToken) return directToken;
+
+    const rawUser = await readKey('userData');
+    if (rawUser) {
+      const parsed = JSON.parse(rawUser);
+      return parsed?.jwt || parsed?.token || null;
+    }
+    return null;
+  } catch (e) {
+    console.error('Failed reading auth token:', e);
+    return null;
+  }
+};
+
+/**
+ * Displays a consistent login prompt on Web & Mobile when a guest taps a heart icon
+ */
+export const promptLoginForFavorites = (onNavigateToLogin?: () => void) => {
+  const title = 'Login Required';
+  const message = 'Please log in first to save tours and stories to your favorites.';
+
+  if (Platform.OS === 'web') {
+    if (onNavigateToLogin) {
+      const goToLogin = window.confirm(`${message}\n\nWould you like to go to the Login screen now?`);
+      if (goToLogin) onNavigateToLogin();
+    } else {
+      window.alert(message);
+    }
+    return;
+  }
+
+  Alert.alert(
+    title,
+    message,
+    onNavigateToLogin
+      ? [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Log In', onPress: onNavigateToLogin },
+        ]
+      : [{ text: 'OK' }]
+  );
+};
+
+/**
+ * Fetches all favorites for the currently logged-in user
+ */
+export const fetchUserFavorites = async (): Promise<FavoriteRecord[]> => {
+  try {
+    const token = await getAuthToken();
+    if (!token) return [];
+
+    const url = `${STRAPI_URL}/api/favorites?populate[article][fields][0]=documentId&populate[blog][fields][0]=documentId&pagination[pageSize]=100`;
+    const response = await fetch(url, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    });
+
+    if (!response.ok) return [];
+    const json = await response.json();
+    const rawData = json?.data || [];
+
+    return rawData.map((item: any) => ({
+      id: String(item.documentId || item.id),
+      articleId: item.article?.documentId ? String(item.article.documentId) : undefined,
+      blogId: item.blog?.documentId ? String(item.blog.documentId) : undefined,
+    }));
+  } catch (error) {
+    console.error('Failed fetching user favorites:', error);
+    return [];
+  }
+};
+
+/**
+ * Bookmarks an article or blog for the logged-in user
+ */
+export const addFavorite = async (payload: {
+  articleId?: string;
+  blogId?: string;
+}): Promise<FavoriteRecord | null> => {
+  try {
+    const token = await getAuthToken();
+    if (!token) return null;
+
+    const bodyData: Record<string, string> = {};
+    if (payload.articleId) bodyData.article = payload.articleId;
+    if (payload.blogId) bodyData.blog = payload.blogId;
+
+    const response = await fetch(`${STRAPI_URL}/api/favorites`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ data: bodyData }),
+    });
+
+    if (!response.ok) {
+      console.error('Add favorite failed:', await response.text());
+      return null;
+    }
+
+    const json = await response.json();
+    const created = json?.data;
+    if (!created) return null;
+
+    return {
+      id: String(created.documentId || created.id),
+      articleId: payload.articleId,
+      blogId: payload.blogId,
+    };
+  } catch (error) {
+    console.error('Error adding favorite:', error);
+    return null;
+  }
+};
+
+/**
+ * Removes a favorite by its favorite.documentId
+ */
+export const removeFavorite = async (favoriteDocumentId: string): Promise<boolean> => {
+  try {
+    const token = await getAuthToken();
+    if (!token) return false;
+
+    const response = await fetch(`${STRAPI_URL}/api/favorites/${favoriteDocumentId}`, {
+      method: 'DELETE',
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    });
+
+    return response.ok;
+  } catch (error) {
+    console.error('Error removing favorite:', error);
+    return false;
   }
 };

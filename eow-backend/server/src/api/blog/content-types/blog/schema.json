@@ -48,6 +48,12 @@
       "relation": "manyToMany",
       "target": "api::article.article",
       "mappedBy": "blogs"
+    },
+    "favorites": {
+      "type": "relation",
+      "relation": "oneToMany",
+      "target": "api::favorite.favorite",
+      "mappedBy": "blog"
     }
   }
 }
